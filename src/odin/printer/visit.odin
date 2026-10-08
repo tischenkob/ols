@@ -1805,9 +1805,10 @@ visit_expr :: proc(
 
 		if v.poly_params != nil {
 			document = cons(document, text("("))
+			// rols: a broken parameter list needs a trailing comma even with one parameter, as -strict-style requires
 			document = cons(
 				document,
-				nest(cons(break_with(""), visit_signature_list(p, v.poly_params, false, false, options))),
+				nest(cons(break_with(""), visit_signature_list(p, v.poly_params, true, false, options))),
 			)
 			document = cons(document, break_with(""), text(")"))
 		} else {
@@ -1936,7 +1937,11 @@ visit_expr :: proc(
 			document = cons_with_nopl(document, text("---"))
 		}
 	case ^ast.Proc_Type:
+		// rols: a procedure type carries its own tags, such as #optional_ok, as a procedure literal does
 		document = group(visit_proc_type(p, v^, false, false))
+		if v.tags != {} {
+			document = cons(document, visit_proc_tags(p, v.tags))
+		}
 	case ^ast.Basic_Lit:
 		document = text_token(p, v.tok)
 	case ^ast.Binary_Expr:
