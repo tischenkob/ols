@@ -69,7 +69,7 @@ request_implementation :: proc(
 }
 
 // The declarations of the procedure groups that list decl, found through its references.
-@(private = "file")
+@(private = "package")
 proc_group_locations :: proc(
 	h: ^Call_Hierarchy,
 	document: ^Document,

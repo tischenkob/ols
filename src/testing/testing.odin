@@ -1006,13 +1006,15 @@ collections_made_map: bool
 
 @(private)
 lock_global_collections :: proc(src: ^Source) {
-	if len(src.collections) == 0 {
+	// rols: get_references reads enable_overload_resolution from the global config, so a test that sets it holds the lock alone
+	if len(src.collections) == 0 && !src.config.enable_overload_resolution {
 		sync.shared_lock(&collections_mutex)
 		return
 	}
 
 	sync.lock(&collections_mutex)
 	collections_exclusive = true
+	common.config.enable_overload_resolution = src.config.enable_overload_resolution
 	collections_made_map = common.config.collections == nil
 	for name, path in src.collections {
 		common.config.collections[name] = path
@@ -1033,6 +1035,7 @@ unlock_global_collections :: proc(src: ^Source) {
 		delete(common.config.collections)
 		common.config.collections = nil
 	}
+	common.config.enable_overload_resolution = false
 	collections_exclusive = false
 	sync.unlock(&collections_mutex)
 }

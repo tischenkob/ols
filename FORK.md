@@ -120,6 +120,7 @@ Small fixes:
 - `src/server/analysis.odin`: `expand_call_args` passes the member of `offset_of(T, member)` without a symbol, so a member named like a package keeps the two-argument overload. A local, global or package declaration named `offset_of` or `offset_of_member` shadows the builtin (`offset_of_member_arg` in `src/server/rols_offset_of.odin`), so the arguments of a user procedure of that name resolve as usual.
 - `src/server/file_resolve.odin`: the `offset_of` member resolves to the field of T, and struct and bit_field field names are not resolved as identifiers.
 - `src/server/references.odin`: the `offset_of` member is a reference to its field.
+- `src/server/references.odin`: `get_references`, unless limited to the current file, answers with `overload_references` (`src/server/rols_overload_references.odin`) on a group call that picks one overload or on a procedure that a group lists. `src/testing/testing.odin` copies `enable_overload_resolution` into the global config under the collections lock, since `get_references` reads it there.
 - `src/server/file_resolve.odin`: `resolve_binary_expr` resolves each operand with its own parent expression as `binary`, so in `.X == a + b` the implicit selector resolves against `==`, not against `a + b`.
 - `src/server/analysis.odin`: `resolve_identifier_expr` flags a variable or parameter declared with an inline struct, union, enum, bit_set or bit_field type `Anonymous`, so "Add explicit type" and the variable type inlay hint do not write the variable name as its type. `resolve_local_identifier` and `resolve_global_identifier` keep that inline type expression for a copy (`x := p`), whose declaration has no type expression, so a poly parameter takes the full type.
 - `src/server/imports.odin`: `find_unused_imports` counts an import as used only where the file names its package, not where a value of one of its types appears, and never reports an `@(require)` import. A package named only in a `when` branch the host does not build counts as used, so organize-imports on save keeps an import that another target needs.
@@ -149,6 +150,7 @@ Tests:
 Set in `apply_default_config` in `src/server/requests.odin`, and in `misc/ols.schema.json` and README.md:
 
 - `enable_comp_lit_signature_help`: true, upstream false.
+- `enable_overload_resolution`: true, upstream false (no default). The fork also applies it to find references (`overload_references` in `src/server/rols_overload_references.odin`).
 
 ## Changed upstream formatter output
 
@@ -447,6 +449,7 @@ line names where a fix would go.
 - `package_siblings` in `rols_lint.odin` compares directories exactly, so a Windows drive-letter case mismatch drops siblings.
 - A file that no target builds (`#+build ignore`) loses the collision check against its own declarations (`check_collisions` in `rols_rename_check.odin`).
 - `file_private_global` in `rols_rename_check.odin` evaluates file-scope `when` for the host in a file the host does not build.
+- References on an overload miss the calls of a group that lists it only through another group, as in `outer :: proc{append, other}` (`proc_group_locations` in `rols_implementation.odin` finds direct groups only).
 - "Inline variable" does not see an `any` value built outside a call, such as `a: any = n`, store `&n` (`stable_locals`).
 - The host index folds each file's `when` constants alone, so `when IS_HOST` with `IS_HOST` in another file marks a host declaration `.Fallback` (`collect_globals`).
 - Hover, definition, references, semantic tokens and inactive-branch dimming evaluate `when` for the host in a file the host does not build (`active_when_block` and `collect_document_globals` in `when.odin`).

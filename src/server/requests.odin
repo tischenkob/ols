@@ -1162,6 +1162,8 @@ apply_default_config :: proc(config: ^common.Config) {
 	config.enable_document_links = true
 	// rols: struct signature help inside comp literals is on by default
 	config.enable_comp_lit_signature_help = true
+	// rols: a call of a procedure group goes to the overload it picks, for definition and references
+	config.enable_overload_resolution = true
 	config.verbose = false
 	config.file_log = false
 	config.odin_command = ""

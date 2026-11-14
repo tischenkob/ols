@@ -524,6 +524,13 @@ get_references :: proc(
 		}
 	}
 
+	// rols: a call of a procedure group answers with the uses of the overload it picks
+	if !current_file_only {
+		if locations, handled := overload_references(document, position, include_declaration); handled {
+			return locations, true
+		}
+	}
+
 	ast_context := make_ast_context(
 		document.ast,
 		document.imports,

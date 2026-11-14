@@ -152,8 +152,8 @@
 		},
 		"enable_overload_resolution": {
 			"type": "boolean",
-			"description": "Enable go-to-definition to resolve overloaded procedures from procedure groups based on call arguments.",
-			"default": false
+			"description": "Enable go-to-definition and find references to resolve a call of a procedure group to the overload its arguments pick. References on an overload also list the group calls that pick it. Defaults to true.",
+			"default": true
 		},
 		"enable_document_links": {
 			"type": "boolean",
