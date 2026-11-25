@@ -921,6 +921,11 @@ expect_prepare_rename_range :: proc(t: ^testing.T, src: ^Source, expect_range: c
 expect_action :: proc(t: ^testing.T, src: ^Source, expect_action_names: []string, ctx: server.CodeActionContext = {}) {
 	spall.trace(#procedure)
 
+	// rols: probe the rest of the cursor's token when built with -define:ROLS_REACH_SWEEP=true
+	for name in expect_action_names {
+		reach_sweep(src^, name, ctx)
+	}
+
 	input_range := source_remove_selection(src)
 
 	setup(src)
@@ -1112,6 +1117,9 @@ apply_action :: proc(
 	bool,
 ) {
 	spall.trace(#procedure)
+
+	// rols: probe the rest of the cursor's token when built with -define:ROLS_REACH_SWEEP=true
+	reach_sweep(src^, action_name, ctx)
 
 	input_range := source_remove_selection(src)
 

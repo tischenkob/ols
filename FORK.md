@@ -19,6 +19,7 @@
 - `tools/corpus_smoke.sh`
 - `tools/invert_if_smoke.sh`
 - `tools/save_imports_smoke.py`
+- `tools/action_reach.py`: the code action reach probe over real files through the stdio server (see "Testing code action reach" in `docs/corpus-validation.md`)
 - `misc/claude-plugin/`: `.claude-plugin/plugin.json`, `.lsp.json`, `skills/ols/SKILL.md`
 - `CLAUDE.md`
 - `FORK.md`
@@ -91,7 +92,7 @@ Rewritten procs:
 - `src/server/file_resolve.odin`: heap-allocated symbols in upstream's resolve cache arena so the map can hold pointers.
 - `src/server/references.odin`: reference search callable without a cursor, and the shared file list the code lens uses.
 - `src/server/action_invert_if_statements.odin`: takes an `ActionContext`, offers the early-exit variant, keeps labels, do-bodies and indentation.
-- `src/testing/testing.odin`: selection sources, a shared document fixture, a checker stand-in serialized by `seed_mutex` for the parallel runner, and the `expect_*` assertions for the fork features.
+- `src/testing/testing.odin`: selection sources, a shared document fixture, a checker stand-in serialized by `seed_mutex` for the parallel runner, and the `expect_*` assertions for the fork features. `apply_action` and `expect_action` also call `reach_sweep` (`src/testing/rols_action_reach.odin`), which does nothing unless the tests are built with `-define:ROLS_REACH_SWEEP=true`.
 
 Small fixes:
 
