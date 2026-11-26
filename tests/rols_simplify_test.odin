@@ -466,6 +466,38 @@ K: [2]f32 : 0.5
 }
 
 @(test)
+action_simplify_array_broadcast_simd :: proc(t: ^testing.T) {
+	source := test.Source {
+		main = `package test
+
+LEFT :: #simd[4]u32{13, 13, {*}13, 13}
+`,
+		config = {enable_lint_simplify = true},
+	}
+
+	test.expect_action_applied(t, &source, "Use scalar for array literal", `package test
+
+LEFT: #simd[4]u32 : 13
+`)
+}
+
+@(test)
+action_simplify_array_broadcast_simd_typed :: proc(t: ^testing.T) {
+	source := test.Source {
+		main = `package test
+
+v: #simd[4]u32 = #simd[4]u32{7, {*}7, 7, 7}
+`,
+		config = {enable_lint_simplify = true},
+	}
+
+	test.expect_action_applied(t, &source, "Use scalar for array literal", `package test
+
+v: #simd[4]u32 = 7
+`)
+}
+
+@(test)
 action_simplify_array_broadcast_param :: proc(t: ^testing.T) {
 	source := test.Source {
 		main = `package test

@@ -236,20 +236,19 @@ simplify_array_broadcast :: proc(src: string, node: ^ast.Node, _: []^ast.Node, o
 	}
 
 	if sized_array(type) {
-		if lit.type != nil && strip_space(node_text(src, lit.type)) != strip_space(node_text(src, type)) {
+		if lit.type != nil &&
+		   strip_space(tagged_type_text(src, lit.type)) != strip_space(tagged_type_text(src, type)) {
 			return
 		}
-		append(
-			out,
-			Simplification{lit.pos.offset, lit.end.offset, "array-broadcast", "Use scalar for array literal", elem},
-		)
+		start := lit.type != nil ? tagged_type_start(lit.type) : lit.pos.offset
+		append(out, Simplification{start, lit.end.offset, "array-broadcast", "Use scalar for array literal", elem})
 		return
 	}
 	if decl == nil || type != nil || !sized_array(lit.type) {
 		return
 	}
 	sep := decl.is_mutable ? "=" : ":"
-	text := fmt.tprintf("%s: %s %s %s", node_text(src, decl.names[0]), node_text(src, lit.type), sep, elem)
+	text := fmt.tprintf("%s: %s %s %s", node_text(src, decl.names[0]), tagged_type_text(src, lit.type), sep, elem)
 	append(
 		out,
 		Simplification {
@@ -260,6 +259,20 @@ simplify_array_broadcast :: proc(src: string, node: ^ast.Node, _: []^ast.Node, o
 			text,
 		},
 	)
+}
+
+// Where a type starts with its `#simd` or other array tag, which the parser keeps outside the type node's range.
+@(private = "file")
+tagged_type_start :: proc(type: ^ast.Expr) -> int {
+	if array, ok := type.derived.(^ast.Array_Type); ok && array.tag != nil {
+		return array.tag.pos.offset
+	}
+	return type.pos.offset
+}
+
+@(private = "file")
+tagged_type_text :: proc(src: string, type: ^ast.Expr) -> string {
+	return src[tagged_type_start(type):type.end.offset]
 }
 
 @(private = "file")
