@@ -6,8 +6,11 @@ import "core:odin/ast"
 
 @(private = "package")
 add_lint_fix_action :: proc(ctx: ^ActionContext) {
-	for fix in lint_fixes(ctx.document, ctx.config, ctx.files) {
-		if fix.start > ctx.range.start || ctx.range.end > fix.end {
+	fixes, reach := lint_fixes_with_reach(ctx.document, ctx.config, ctx.files)
+	for fix, i in fixes {
+		in_edit := fix.start <= ctx.range.start && ctx.range.end <= fix.end
+		in_diagnostic := reach[i].start <= ctx.range.start && ctx.range.end <= reach[i].end
+		if !in_edit && !in_diagnostic {
 			continue
 		}
 		// Renaming the parameter to `_` could break a call in another file, which the lint does not see.

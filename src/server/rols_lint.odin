@@ -365,7 +365,43 @@ walk_lints :: proc(document: ^Document, config: ^common.Config, files: []Package
 
 // A fix that would delete a comment is left out, for the quick fix and for modernize alike.
 lint_fixes :: proc(document: ^Document, config: ^common.Config, files: []Package_File = {}) -> []Lint_Fix {
-	fixes := walk_lints(document, config, files).ctx.fixes[:]
+	return keep_comments(document, walk_lints(document, config, files).ctx.fixes[:])
+}
+
+// The fixes of `lint_fixes`, each with the range where the quick fix is offered: the range of the diagnostic of its
+// code that holds its edit, or else the edit itself. A fix that inserts at one point is then offered over the whole
+// diagnostic it fixes.
+lint_fixes_with_reach :: proc(
+	document: ^Document,
+	config: ^common.Config,
+	files: []Package_File = {},
+) -> (
+	fixes: []Lint_Fix,
+	reach: []common.AbsoluteRange,
+) {
+	w := walk_lints(document, config, files)
+	fixes = keep_comments(document, w.ctx.fixes[:])
+	reach = make([]common.AbsoluteRange, len(fixes), context.temp_allocator)
+	text := document.text[:document.used_text]
+	for fix, i in fixes {
+		reach[i] = {fix.start, fix.end}
+		for diag in w.diags {
+			// An alternative fix carries the diagnostic code with a `/` suffix.
+			if !strings.has_prefix(fix.code, diag.code) do continue
+			if len(fix.code) > len(diag.code) && fix.code[len(diag.code)] != '/' do continue
+			start, start_ok := common.get_absolute_position(diag.range.start, text)
+			end, end_ok := common.get_absolute_position(diag.range.end, text)
+			if start_ok && end_ok && start <= fix.start && fix.end <= end {
+				reach[i] = {start, end}
+				break
+			}
+		}
+	}
+	return
+}
+
+@(private = "file")
+keep_comments :: proc(document: ^Document, fixes: []Lint_Fix) -> []Lint_Fix {
 	kept := 0
 	for fix in fixes {
 		if fix_drops_comment(document.ast, fix.start, fix.end, fix.text) do continue

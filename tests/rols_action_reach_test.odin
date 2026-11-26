@@ -223,10 +223,18 @@ f :: proc() {
 }
 `)
 	test.expect_action_reach(t, &source, "Free with context.temp_allocator")
-	// gap: F1, a lint fix is offered only strictly inside its diagnostic range, here the argument, so neither the
-	// called name nor the start of the argument reaches it
-	// source = reach("package test\n\nf :: proc() {\n\tp := new(int, context.temp_allocator)\n\t{<free(p)>}\n}\n")
-	// test.expect_action_reach(t, &source, "Free with context.temp_allocator")
+	// The fix inserts at the closing paren, and the diagnostic covers the whole call.
+	source = reach("package test\n\nf :: proc() {\n\tp := new(int, context.temp_allocator)\n\t{<free(p)>}\n}\n")
+	test.expect_action_reach(t, &source, "Free with context.temp_allocator")
+	source = reach(
+		"package test\n\nf :: proc() {\n\ts := make([]int, 4, context.temp_allocator)\n\t{<delete(s)>}\n}\n",
+	)
+	test.expect_action_reach(t, &source, "Free with context.temp_allocator")
+	// The fix replaces the allocator argument only.
+	source = reach(
+		"package test\n\nf :: proc() {\n\tp := new(int, context.temp_allocator)\n\t{<free(p, context.allocator)>}\n}\n",
+	)
+	test.expect_action_reach(t, &source, "Free with context.temp_allocator")
 }
 
 @(test)
