@@ -451,6 +451,7 @@ line names where a fix would go.
 - `file_private_global` in `rols_rename_check.odin` evaluates file-scope `when` for the host in a file the host does not build.
 - References on an overload miss the calls of a group that lists it only through another group, as in `outer :: proc{append, other}` (`proc_group_locations` in `rols_implementation.odin` finds direct groups only).
 - "Inline variable" does not see an `any` value built outside a call, such as `a: any = n`, store `&n` (`stable_locals`).
+- "Inline variable" turns `y := arr; use(y[:])` into `use(arr[:])`, which compiles but slices `arr` instead of a copy (`rols_action_inline_variable.odin`).
 - The host index folds each file's `when` constants alone, so `when IS_HOST` with `IS_HOST` in another file marks a host declaration `.Fallback` (`collect_globals`).
 - Hover, definition, references, semantic tokens and inactive-branch dimming evaluate `when` for the host in a file the host does not build (`active_when_block` and `collect_document_globals` in `when.odin`).
 - A `_test.odin` file in a renamed directory that imports its own package may keep `old.x`; Odin may reject that layout anyway.

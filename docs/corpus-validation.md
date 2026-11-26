@@ -67,6 +67,29 @@ Findings, each reproduced on a reduced source and listed in `FOLLOWUPS.md`:
 
 `tests/rols_action_reach_test.odin` holds a span for each finding that the harness can show, commented out with its tag. `.claude/plans/action-reach-fixes/` holds the fix stages.
 
+#### After the fixes, 2026-11-26
+
+The probe ran again at rols `c8ee1f98` (F1 to F7, A1, A2, A4, A5 and A6 fixed), with `--lines 8`, the default seed, the same Odin and the same pinned commits, one project at a time. karl2d and tina ran with `--apply-check`. `./build.sh test` passed 3836 tests, and every span of `tests/rols_action_reach_test.odin` asserts again. For a like-for-like split, a copy of the probe counted an `edge` finding apart when the word ends at the end of the line's code, and ran with a build of `9015813b` too. That build reproduced the counts of the table above, and the `eol` column below is from it for the projects marked "not run" there.
+
+| project | crash | apply-broke | edge, not at line end | edge, at line end | select (other than Extract variable and constant) | eol | line |
+|---|---|---|---|---|---|---|---|
+| ols | 1 → 0 | not run | 43 → 2 | 1 → 39 | 137 → 0 | 1203 → 1 | 2112 → 1197 |
+| tina | 0 → 0 | 1 → 1 | 28 → 1 | 1 → 131 | 162 → 0 | 917 → 4 | 2102 → 1612 |
+| Skald | 0 → 0 | not run | 40 → 5 | 0 → 49 | 487 → 5 | 1650 → 5 | 3999 → 3258 |
+| karl2d | 0 → 0 | 5 → 1 | 22 → 0 | 1 → 8 | 86 → 1 | 969 → 1 | 1741 → 1094 |
+| examples | 0 → 0 | not run | 11 → 2 | 1 → 10 | 131 → 0 | 1185 → 1 | 2942 → 2052 |
+| odin-godot | 0 → 0 | not run | 21 → 0 | 1 → 14 | 52 → 0 | 400 → 0 | 661 → 352 |
+| odin-http | 1 → 0 | not run | 5 → 0 | 3 → 18 | 51 → 0 | 309 → 1 | 641 → 445 |
+| all | 2 → 0 | 6 → 2 | 170 → 10 | 8 → 269 | 1106 → 6 | 6633 → 13 | 16198 → 10010 |
+
+The `select` findings of Extract variable and Extract constant fell from 4640 to 6, because a selected word now also gets the actions of its cursor. The two `apply-broke` lines are the known gate noise of "Inline procedure call" at karl2d `platform_mac.odin:636` and a new finding, A7 in `FOLLOWUPS.md`: "Inline variable" on a `@(static, rodata)` array local in tina `src/logging_helpers.odin:43` indexes the inlined literal with a variable. The probe applies the first offered action of each family, so A7 showed only once A5 stopped offering the action earlier in tina. On karl2d, "Convert to hexadecimal", "Convert to if/else" and "Convert to raw string" were refused because `odin check` timed out, although the probe ran alone.
+
+Every remaining finding outside `line` falls in one of three groups:
+
+- By design, the `edge` findings at a line end (269) and the `edge` and `select` findings on a word before a trailing `{` or at the line end (Skald, examples): the last word's end is the line end or the trailing `{`, where the server now also offers the line's statement and declaration actions, while the word's start offers the actions of the token under it.
+- By design, the 13 `eol` findings: each is a continuation line of a multi-line expression, such as `ICON_USER + "  Account",`, where the line's first token starts an operand and the line end does not.
+- Already in the baseline, not fixed by these stages: Extract variable and Add explicit type at `#row_major  matrix[4,4]int {` in ols `tools/odinfmt/tests/matrix_comp_lit.odin:4`, and "Remove #partial" at the start of `partial` but not after it in tina `src/extensions/http/server/response.odin:561`.
+
 ## Rerun on 2026-10-06
 
 `./build.sh test` (2491 tests), `./odinfmt.sh` and `tools/odinfmt/tests.sh` passed. `tools/corpus_smoke.sh --lsp` reported 1 `FAIL` line, against 5 on 2026-10-05: the known `pt_rescale` corpus bug in `crypto/_weierstrass` (see "Findings in the corpus itself"). The formatter, symbols, `modernize` and LSP passes were clean in every project, and so were the tina `TINA_SIM` checks that the script now runs.

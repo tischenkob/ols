@@ -8,8 +8,6 @@ import test "src:testing"
 
 // Where a user puts the cursor to ask for an action: each test marks the span with `{<` … `>}`, and
 // `expect_action_reach` asks at every cursor in it. Every code action is enabled, as in an editor with the defaults.
-// A span that the server does not reach yet is commented out with the finding it waits for, `// gap: F<n>`, from
-// the action reach fix plan.
 
 @(private = "file")
 reach :: proc(main: string) -> test.Source {
