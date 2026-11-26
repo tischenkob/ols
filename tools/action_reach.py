@@ -41,7 +41,7 @@ TOKEN = re.compile(
     r"""|(?P<op>:=|::|->|\.\.[<=]|[-+*/%&|~!<>=]=?|[(){}\[\],.;:?^$])"""
 )
 QUOTED = re.compile(r"'[^']*'|`[^`]*`|\"[^\"]*\"")
-DISTINCT = re.compile(r" \(.*\)$| #\d+$")
+DISTINCT = re.compile(r" \(.*\)$| #\d+$", re.S)
 NUMBER = re.compile(r"\d+")
 # Titles that end in a bare name: the name after the prefix is blanked like a quoted one.
 NAMED = re.compile(r"^(Move to|Lift using|Create struct|Create [a-z]+|Rename to|Use) \S+$")

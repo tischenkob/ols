@@ -1,6 +1,6 @@
 # Corpus validation
 
-rols was run over seven open-source Odin projects and the Odin standard library on 2026-10-02, at rols `2c89a95a` with Odin `dev-2026-09:a2fb372b7` on macOS arm64. The sweep looked for crashes, hangs, edits that break `odin check`, false lints and wrong query results. A rerun on 2026-10-04 at rols `5d2021f9` (after stages S1 to S16) used the same Odin version and the same pinned commits, and so did a second rerun on 2026-10-05 at rols `ac740c8c` (after stages S17 to S22 and the sweep over mirage). A third rerun on 2026-10-06 at rols `223ee8e2` checked the fixes of the 2026-10-05 findings with the same setup. This file records the corpus, the rerun results, where the follow-ups live, and how to repeat the sweep.
+rols was run over seven open-source Odin projects and the Odin standard library on 2026-10-02, at rols `2c89a95a` with Odin `dev-2026-09:a2fb372b7` on macOS arm64. The sweep looked for crashes, hangs, edits that break `odin check`, false lints and wrong query results. A rerun on 2026-10-04 at rols `5d2021f9` (after stages S1 to S16) used the same Odin version and the same pinned commits, and so did a second rerun on 2026-10-05 at rols `ac740c8c` (after stages S17 to S22 and the sweep over mirage). A third rerun on 2026-10-06 at rols `223ee8e2` checked the fixes of the 2026-10-05 findings with the same setup. A fourth rerun on 2026-11-25 at rols `391ae7bc` used Odin `dev-2026-11:9a6991685` on the same pinned commits and added the code action reach probe. This file records the corpus, the rerun results, where the follow-ups live, and how to repeat the sweep.
 
 ## Corpus
 
@@ -18,6 +18,54 @@ rols was run over seven open-source Odin projects and the Odin standard library 
 The sweep's raw material is in `docs/corpus/`. `findings-A.md` to `findings-D.md` are the four sweep reports, with corpus locations; their `/tmp/rols-corpus` paths point to scratch copies that were not kept. `triage/TRIAGE.md` lists every confirmed case. `triage/<case>/` holds its reduced source. `triage/cli.py` and `triage/edit.py` rerun the CLI and edit cases against `./ols`, and `triage/lsp_one.py` sends one LSP request for the inlay cases. `BRIEF.md` and `triage/TEST_BRIEF.md` are the briefs the sweep and the test writers followed.
 
 odin-godot's own generated bindings could not be produced, because its generator no longer compiles with Odin `dev-2026-09`. The sweep used a synthetic 1.8 MB file instead.
+
+## Rerun on 2026-11-25
+
+This rerun ran at rols `391ae7bc` (the overload references commit, before the 2026-11 upstream sync) with Odin `dev-2026-11:9a6991685`, newer than the `dev-2026-09` of the earlier reruns. `./build.sh test` (3817 tests) and `tools/odinfmt/tests.sh` passed. `tools/corpus_smoke.sh --lsp` reported 1 `FAIL` line, a new rols bug (A6 below). The known `pt_rescale` line is gone.
+
+| project | packages | baseline | check/lint | symbols | modernize | format | lsp |
+|---|---|---|---|---|---|---|---|
+| ols | 33 | 10 | 33/33 | 155/155 | 52 files | ok | ok 155 |
+| tina | 8 | 7 | 8/8 | 121/121 | 26 files | ok | ok 121 |
+| Skald | 66 | 66 | 66/66 | 175/175 | 30 files | ok | ok 175 |
+| karl2d | 56 | 20 | 56/56 | 102/102 | 17 files | ok | ok 102 |
+| examples | 95 | 63 | 95/95 | 140/140 | 26 files | ok | ok 140 |
+| odin-godot | 14 | 5 | 14/14 | 41/41 | 4 files | ok | ok 41 |
+| odin-http | 14 | 2 | 14/14 | 39/39 | 5 files | ok | ok 39 |
+| core | 276 | 257 | 276/276 | 1433/1433 | 248 files, 1 broken | ok | ok 1433 |
+
+The baselines moved with the compiler, not with rols: fewer packages of ols (14 to 10), karl2d (53 to 20), examples (78 to 63) and odin-http (11 to 2) pass a plain `odin check` with `dev-2026-11`, and core has 12 more packages. In karl2d, for example, `platform_bindings/mac/cocoa_extras` now reports `'Cursor' is not declared by 'NS'`. The one `FAIL` line, `core modernize breaks hash/xxhash`, is A6.
+
+The manual checks were lighter than on 2026-10-06. Renaming `calculate_frame_time` in karl2d applied 3 edits in 2 files and checked clean on 33 packages and `js_wasm32`, as before. Definition and references through Skald's `checkbox :: proc{checkbox_simple, checkbox_payload}` reached the overload that the call's four arguments pick. Of 10 karl2d lint hits over 10 codes, judged by reading the code, 8 were correct and 2 were the known debatable kinds (`+ 0` in a layout constant, `==` on a stored time). The other refactor commands of "Rerunning the sweep" and the triage runners were not rerun.
+
+### Code action reach
+
+`tools/action_reach.py --lines 8` (see "Testing code action reach") probed every corpus project except core, seven processes at once. karl2d and tina were probed again on their own for the `eol` kind, which the script gained during the run.
+
+| project | files | families | crash | apply-broke | edge | select (other than Extract variable and constant) | eol | line |
+|---|---|---|---|---|---|---|---|---|
+| ols | 126 | 130 | 1 | 0 | 44 | 137 | not run | 2112 |
+| tina | 121 | 101 | 0 | 1 | 29 | 162 | 917 | 2102 |
+| Skald | 175 | 125 | 0 | 0 | 40 | 487 | not run | 3999 |
+| karl2d | 102 | 97 | 0 | 5 | 23 | 86 | 969 | 1741 |
+| examples | 140 | 92 | 0 | 0 | 12 | 131 | not run | 2942 |
+| odin-godot | 41 | 83 | 0 | 0 | 22 | 52 | not run | 661 |
+| odin-http | 39 | 82 | 1 | 0 | 8 | 51 | not run | 641 |
+
+The `--apply-check` ran on karl2d, tina and ols. On ols every apply was refused because the compile gate's `odin check` timed out while seven probes shared the CPU, so ols has no apply result. The `select` findings of Extract variable and Extract constant are by design: a selected procedure name or named constant is not worth extracting, while the cursor offers the expression around it. One of the six `apply-broke` lines is gate noise: "Inline procedure call" at karl2d `platform_mac.odin:636` reports its new error in the untouched `cocoa_extras` package, which already fails `odin check`.
+
+Findings, each reproduced on a reduced source and listed in `FOLLOWUPS.md`:
+
+- F1: a lint quick fix is offered only inside its edit range, which for "Free with context.temp_allocator" is the zero-width insertion before `)`.
+- F2: "Evaluate constant" crashes the server on the `?` of `[?]` and `x.?` (all three `crash` lines).
+- F3: at the end of a line, on or after a trailing `{`, and with Helix's newline selection, statement and declaration actions are missing (most `eol` lines).
+- F4 and F5: declaration actions reach only the name, or the header up to the value's first character (most `edge` lines).
+- F6: `#partial` misses the switch actions.
+- F7: one selected word loses cursor actions such as "Lift using" and the attribute actions (most other `select` lines).
+- A1, A2, A4, A5: Add or_return and Add or_else on a `return` operand, Generate procedure for an alias of an intrinsic, Introduce parameter on a type, package or procedure group, and Inline variable into a slice of an array literal break `odin check` (the other five `apply-broke` lines).
+- A6: the `array-broadcast` rule drops `#simd` from `#simd[4]u32{13, 13, 13, 13}`.
+
+`tests/rols_action_reach_test.odin` holds a span for each finding that the harness can show, commented out with its tag. `.claude/plans/action-reach-fixes/` holds the fix stages.
 
 ## Rerun on 2026-10-06
 
@@ -136,16 +184,24 @@ The lints found real bugs in the projects. They are listed here so that a rerun 
 - `render_backend_d3d11.odin:837` in karl2d repeats the condition of line 831, so that branch never runs. `src/server/requests.odin:590` in ols passes one printf argument too many.
 - `print-directive` hits in odin-lang/examples (`nbio/udp-echo`, `sdl3/microui`) and karl2d (`log.error` with `%v`).
 
+## Testing code action reach
+
+Three tools check where code actions are offered.
+
+- `expect_action_reach` in `src/testing/rols_action_reach.odin` asks for an action at every cursor of a `{<` … `>}` span in a harness test, as an empty range and as a one-character range, and reports each cursor that misses it. `tests/rols_action_reach_test.odin` uses it.
+- `./build.sh test -define:ROLS_REACH_SWEEP=true` makes every `expect_action_applied` and `expect_action` test with a `{*}` cursor also probe the rest of the token under its cursor. Each miss prints a `REACH` line on stderr and does not fail the test. On 2026-11-25 it printed 8 lines, all F1.
+- `python3 tools/action_reach.py [--lines N] [--apply-check] PATH…` drives the stdio server over real files, as an editor does. On N sampled lines per file (default 15) it asks at every token start, after every word, with every word selected, and at the end of the line's code. It groups titles into families and reports `edge`, `select`, `eol`, `line` and `crash` findings with marked examples. `--apply-check` applies one action per family through `ols query actions --apply` on a scratch copy and reports `apply-broke` (rolled back by `odin check`) and `apply-refused`. Run one project at a time with `--apply-check`, or the gate times out. The `line` kind is a lead for triage, since expression actions differ along a line by design.
+
 ## Rerunning the sweep
 
 At `223ee8e2`, `tools/corpus_smoke.sh --lsp` ended with one `FAIL` line, the `pt_rescale` corpus bug, which stays until the corpus fixes it. The script counts a lint line only for the directory that holds its file, because `ols query lint DIR` also covers the packages below `DIR`. A `modernize breaks` line that quotes `core/sync/chan/chan.odin:382` "'where' clause evaluated to false" is an Odin checker flake, seen in about 1 of 12 checks of pristine ols. The line comes from the script's own plain `odin check` after `modernize --apply --no-check`, which the compile gate never sees, and a rerun of `tools/corpus_smoke.sh ols` usually clears it. `has_decl` skips raw strings and any file with a top-level `when`, and the core format and `modernize` steps skip a package whose scratch copy meets the real `core:` collection (`odin/parser` in a manual check on 2026-10-06).
 
 1. Run `./build.sh test` and `tools/odinfmt/tests.sh`, which must both report no failures. `ROLS_TEST_TIMEOUT=SECONDS` makes `./build.sh test` kill a run that hangs.
-2. Run `tools/corpus_smoke.sh`, and `tools/corpus_smoke.sh --lsp` for the stdio pass. The script clones the corpus at the pinned commits into `${ROLS_CORPUS_DIR:-$HOME/.cache/rols-corpus}`. It runs the baseline `odin check`, `check`, `lint`, `symbols`, `modernize --apply` with a plain `odin check` afterwards (on a scratch copy for core), and the formatter round trip. For tina it also runs `odin check src -define:TINA_SIM=true` after the baseline, the format step and `modernize`. It exits 1 and prints one `FAIL` line per problem. A run on the pinned commits should end with only the `pt_rescale` corpus line.
+2. Run `tools/corpus_smoke.sh`, and `tools/corpus_smoke.sh --lsp` for the stdio pass. The script clones the corpus at the pinned commits into `${ROLS_CORPUS_DIR:-$HOME/.cache/rols-corpus}`. It runs the baseline `odin check`, `check`, `lint`, `symbols`, `modernize --apply` with a plain `odin check` afterwards (on a scratch copy for core), and the formatter round trip. For tina it also runs `odin check src -define:TINA_SIM=true` after the baseline, the format step and `modernize`. It exits 1 and prints one `FAIL` line per problem. With Odin `dev-2026-11`, the `pt_rescale` line no longer appears, and a run on the pinned commits should end with no `FAIL` line once A6 is fixed.
 3. Repeat the manual checks that the script does not automate, on two or three projects:
    - Rename a package proc, a struct field used through `using`, an enum member used inside call arguments, and a local, each with `--apply`.
    - Run `move`, `reorder-params`, `rename-package` on a leaf package, and `attr add`.
-   - Request `actions` at about 15 positions, apply each offered action, and run `odin check`.
+   - Run `python3 tools/action_reach.py --lines 8 --apply-check` on two or three projects, one at a time, and compare the counts with the last rerun section.
    - Sample about 15 lint hits per project and judge them by reading the code.
    - Check an edit to a `#+build` file on the targets it builds for.
 4. Record each new bug the rerun finds in `FOLLOWUPS.md`, and add a test with its fix.
