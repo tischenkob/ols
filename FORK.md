@@ -43,7 +43,8 @@ Confirm with `git diff --name-status upstream/master..HEAD | grep '^A' | grep -v
 Registration:
 
 - `src/server/action.odin`: `action_procs` table plus the fork action run, package file collection for cross-file actions, the shared edit builder and the import edits organize-on-save reuses.
-- `src/server/action.odin`: `normalize_cursor_range` before the position context, so a one-code-point range and a cursor in indentation reach the actions as a cursor on the first token.
+- `src/server/action.odin`: `normalize_cursor_range` before the position context, so a one-code-point range and a cursor in indentation reach the actions as a cursor on the first token, and a range over just a line break as a cursor at the end of its line.
+- `src/server/action.odin`: `add_reach_actions` (`src/server/rols_action_reach.odin`) before `make_titles_distinct`, which adds the actions at the first token of the line for a cursor at a line end or on a trailing `{`, at the start of one selected word, and after `#partial` or `#reverse`. A nested call returns true and leaves `make_titles_distinct` to the outer call.
 - `src/server/requests.odin`: `call_map` entries for the fork handlers.
 
 Config:

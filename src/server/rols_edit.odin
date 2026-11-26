@@ -58,9 +58,16 @@ trim_selection :: proc(src: string, start, end: int) -> (int, int) {
 }
 
 // A same-line range of one code point is a cursor, as some clients send one for a plain cursor. A cursor in the
-// indentation of a line that holds code moves to the first token of that line.
+// indentation of a line that holds code moves to the first token of that line. A range over just the line break,
+// which Helix sends for a cursor at the end of a line, is a cursor at the end of that line.
 normalize_cursor_range :: proc(text: []u8, range: common.Range) -> common.Range {
 	absolute, ok := common.get_absolute_range(range, text)
+	if ok && range.end.line == range.start.line + 1 && range.end.character == 0 {
+		line_break := string(text[absolute.start:absolute.end])
+		if line_break == "\n" || line_break == "\r\n" {
+			return {range.start, range.start}
+		}
+	}
 	if !ok || range.start.line != range.end.line || utf8.rune_count(text[absolute.start:absolute.end]) > 1 {
 		return range
 	}

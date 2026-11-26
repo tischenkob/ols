@@ -41,17 +41,37 @@ f :: proc(a: int) -> int {
 
 @(test)
 rols_reach_invert_if_open_brace :: proc(t: ^testing.T) {
-	// gap: F3, a cursor on or after the `{` that ends a header line is inside the body, not on the statement
-	// source := reach(`package test
-	//
-	// f :: proc(a: int) -> int {
-	// 	if a > 0 {<{>}
-	// 		return 1
-	// 	}
-	// 	return 0
-	// }
-	// `)
-	// test.expect_action_reach(t, &source, "Invert if")
+	source := reach(`package test
+
+f :: proc(a: int) -> int {
+	if a > 0 {<{ >}// positive
+		return 1
+	}
+	return 0
+}
+`)
+	test.expect_action_reach(t, &source, "Invert if")
+}
+
+@(test)
+rols_reach_invert_if_do_line_end :: proc(t: ^testing.T) {
+	source := reach(`package test
+
+f :: proc(a: int) -> int {
+	if a > 0 do return 1{<>}
+	return 0
+}
+`)
+	test.expect_action_reach(t, &source, "Invert if")
+}
+
+@(test)
+rols_reach_helix_line_break :: proc(t: ^testing.T) {
+	// Helix sends a cursor at the end of a line as a one-character range over the line break.
+	source := reach("package test\n\nf :: proc(a: int) -> int {\n\tif a > 0 {{[\n]}\t\treturn 1\n\t}\n\treturn 0\n}\n")
+	test.expect_action(t, &source, {"Invert if"})
+	source = reach("package test\n\nf :: proc(a: int) -> int {{[\n]}\treturn a\n}\n")
+	test.expect_action(t, &source, {"Add @(private)"})
 }
 
 @(test)
@@ -85,15 +105,14 @@ rols_reach_proc_header :: proc(t: ^testing.T) {
 
 @(test)
 rols_reach_proc_header_open_brace :: proc(t: ^testing.T) {
-	// gap: F3
-	// source := reach(`package test
-	//
-	// f :: proc(a: int) -> int {<{>}
-	// 	return a
-	// }
-	// `)
-	// test.expect_action_reach(t, &source, "Add @(private)")
-	// test.expect_action_reach(t, &source, "Add doc comment")
+	source := reach(`package test
+
+f :: proc(a: int) -> int {<{>}
+	return a
+}
+`)
+	test.expect_action_reach(t, &source, "Add @(private)")
+	test.expect_action_reach(t, &source, "Add doc comment")
 }
 
 @(test)
@@ -107,7 +126,9 @@ g :: proc() -> int {
 }
 `)
 	test.expect_action_reach(t, &source, "Add @(private)")
-	// gap: F4, a cursor in the value after its first character, or at the line's end, misses the attribute actions
+	source = reach("package test\n\nLIMIT :: 10{< >}// the limit\n\ng :: proc() -> int {\n\treturn LIMIT\n}\n")
+	test.expect_action_reach(t, &source, "Add @(private)")
+	// gap: F4, a cursor in the value after its first character misses the attribute actions
 	// source = reach("package test\n\nLIMIT :: {<10>}\n\ng :: proc() -> int {\n\treturn LIMIT\n}\n")
 	// test.expect_action_reach(t, &source, "Add @(private)")
 }
@@ -158,9 +179,10 @@ f :: proc(c: Color) {
 `,
 	)
 	test.expect_action_reach(t, &source, "populate remaining switch cases")
-	// gap: F6, the `#partial` of a switch misses the switch actions
-	// source = reach("package test\n\nColor :: enum {\n\tRed,\n\tGreen,\n}\n\nf :: proc(c: Color) {\n\t{<#partial >}switch c {\n\tcase .Red:\n\t}\n}\n")
-	// test.expect_action_reach(t, &source, "populate remaining switch cases")
+	source = reach("package test\n\nColor :: enum {\n\tRed,\n\tGreen,\n}\n\nf :: proc(c: Color) {\n\t{<#partial >}switch c {\n\tcase .Red:\n\t}\n}\n")
+	test.expect_action_reach(t, &source, "populate remaining switch cases")
+	source = reach("package test\n\nColor :: enum {\n\tRed,\n\tGreen,\n}\n\nf :: proc(c: Color) {\n\t{[#partial]} switch c {\n\tcase .Red:\n\t}\n}\n")
+	test.expect_action(t, &source, {"populate remaining switch cases"})
 }
 
 @(test)
@@ -190,4 +212,28 @@ rols_reach_array_length_marker :: proc(t: ^testing.T) {
 rols_reach_maybe_unwrap_marker :: proc(t: ^testing.T) {
 	source := reach("package test\n\nf :: proc(v: Maybe(int)) {\n\t_ = v.{<?>}\n}\n")
 	test.expect_action_reach(t, &source, "Surround with block")
+}
+
+@(test)
+rols_reach_selected_word :: proc(t: ^testing.T) {
+	// A double-click selects one word, which counts as a cursor at its start for the cursor actions.
+	source := reach(`package test
+
+P :: struct {
+	px, py: int,
+}
+
+f :: proc() -> int {
+	p: P
+	return p.{[px]} + p.py
+}
+`)
+	test.expect_action(t, &source, {"Lift using p"})
+}
+
+@(test)
+rols_reach_selected_last_word :: proc(t: ^testing.T) {
+	// The last word of a line, selected, offers what the cursor after it offers.
+	source := reach("package test\n\nf :: proc(a: int) {\n\tif a > 0 do {[return]}\n\tg()\n}\n\ng :: proc() {}\n")
+	test.expect_action(t, &source, {"Invert if"})
 }

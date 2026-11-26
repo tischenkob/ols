@@ -146,8 +146,11 @@ get_code_actions :: proc(
 		action_proc(&action_ctx)
 	}
 
-	// rols: `ols query actions --apply TITLE` picks by title, so equal titles get the code they change.
-	make_titles_distinct(document, &actions)
+	// rols: add the actions of the cursor the user means, then make equal titles distinct once, in the outer call.
+	// `ols query actions --apply TITLE` picks by title, so equal titles get the code they change.
+	if !add_reach_actions(document, ctx, range, config, files, &actions) {
+		make_titles_distinct(document, &actions)
+	}
 
 	return actions[:], true
 }
