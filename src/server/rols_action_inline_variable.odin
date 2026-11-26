@@ -72,6 +72,9 @@ add_inline_variable_action :: proc(ctx: ^ActionContext) {
 			top = decl
 		}
 	}
+	if sliced_array_loses_address(ctx, typed, value, uses[:]) {
+		return
+	}
 	stable := stable_locals(ctx, symbols, typed, top, all_uses)
 	if !evaluated_in_place(typed, stable, function.body, decl, uses[:]) &&
 	   reads_state(typed, stable, value, max(int), true) {
@@ -171,6 +174,46 @@ add_inline_variable_action :: proc(ctx: ^ActionContext) {
 	if len(uses) > 1 && this_use != nil {
 		append(ctx.actions, make_code_action(ctx, "Inline this use", "refactor.inline", this_use))
 	}
+}
+
+// Odin slices a fixed array only through an address, and a literal, a call or a conversion has none: `arr[:]` with
+// `arr := [2]int{1, 2}` would become `[2]int{1, 2}[:]`. `&arr` already counts as a write. A use whose type the
+// resolver misses counts as an array.
+sliced_array_loses_address :: proc(
+	ctx: ^ActionContext,
+	typed: SymbolAndNodeMap,
+	value: ^ast.Expr,
+	uses: []IdentUse,
+) -> bool {
+	for use in uses {
+		child: ^ast.Node = use.ident
+		sliced := false
+		#reverse for parent in use.parents {
+			if _, is_paren := parent.derived.(^ast.Paren_Expr); is_paren {
+				child = parent
+				continue
+			}
+			slice_expr, is_slice := parent.derived.(^ast.Slice_Expr)
+			sliced = is_slice && slice_expr.expr == child
+			break
+		}
+		if !sliced {
+			continue
+		}
+		resolved, found := typed[uintptr(use.ident)]
+		if found && !resolved.is_unresolved && resolved.symbol != nil {
+			_, is_array := resolved.symbol.value.(SymbolFixedArrayValue)
+			if !is_array || resolved.symbol.pointers > 0 {
+				continue
+			}
+		}
+		postfix := Postfix_Context {
+			ast_context      = ctx.ast_context,
+			position_context = ctx.position_context,
+		}
+		return addressing(&postfix, value) != .Variable
+	}
+	return false
 }
 
 // Whether an identifier between after and until shares a name with one in root and means something

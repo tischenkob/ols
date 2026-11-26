@@ -2491,3 +2491,77 @@ main :: proc() {
 `,
 	)
 }
+
+// A literal, a call or a conversion has no address, and slicing a fixed array needs one.
+@(test)
+action_inline_variable_refused_slice_of_unaddressable_array :: proc(t: ^testing.T) {
+	cases := []string {
+		`package test
+
+main :: proc() {
+	types{*} := [2]int{1, 2}
+	use(types[:])
+}
+
+use :: proc(s: []int) {}
+`,
+		`package test
+
+make_pair :: proc() -> [2]int {
+	return {1, 2}
+}
+
+main :: proc() {
+	pair{*} := make_pair()
+	use((pair)[1:])
+}
+
+use :: proc(s: []int) {}
+`,
+	}
+	for main in cases {
+		source := test.Source {
+			main = main,
+			config = {enable_code_action_inline_variable = true},
+		}
+		test.expect_action_missing(t, &source, INLINE_VARIABLE_ACTION)
+	}
+}
+
+@(test)
+action_inline_variable_slice_of_slice :: proc(t: ^testing.T) {
+	source := test.Source {
+		main = `package test
+
+make_list :: proc() -> []int {
+	return nil
+}
+
+main :: proc() {
+	list{*} := make_list()
+	use(list[1:])
+}
+
+use :: proc(s: []int) {}
+`,
+		config = {enable_code_action_inline_variable = true},
+	}
+
+	test.expect_action_applied(
+		t,
+		&source,
+		INLINE_VARIABLE_ACTION,
+		`package test
+
+make_list :: proc() -> []int {
+	return nil
+}
+
+main :: proc() {
+	use(make_list()[1:])
+}
+
+use :: proc(s: []int) {}
+`,
+	)
+}

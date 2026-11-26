@@ -487,3 +487,139 @@ main :: proc() {
 		"Introduce parameter (2 + 3)",
 	)
 }
+
+// A selected type, procedure or package is no value: `len` as a parameter would shadow the builtin in every call.
+@(test)
+action_introduce_param_refused_for_non_values :: proc(t: ^testing.T) {
+	cases := []string {
+		`package test
+
+grow :: proc(xs: []int) -> int {
+	return {[len]}(xs)
+}
+
+main :: proc() {
+	a := grow(nil)
+}
+`,
+		`package test
+
+Meters :: distinct f32
+
+grow :: proc(x: f32) -> Meters {
+	return {[Meters]}(x)
+}
+
+main :: proc() {
+	a := grow(1)
+}
+`,
+		`package test
+
+helper :: proc(x: int) -> int {
+	return x
+}
+
+twice :: proc{helper}
+
+grow :: proc(x: int) -> int {
+	return {[helper]}(x)
+}
+
+main :: proc() {
+	a := grow(1)
+}
+`,
+		`package test
+
+grow :: proc(x: int) -> int {
+	return {[twice]}(x)
+}
+
+helper :: proc(x: int) -> int {
+	return x
+}
+
+twice :: proc{helper}
+
+main :: proc() {
+	a := grow(1)
+}
+`,
+		// An argument the resolver cannot type leaves the group call ambiguous, as `copy(dst, slice.reinterpret(…))`.
+		`package test
+
+pick_int :: proc(a, b: int) -> int {
+	return a
+}
+
+pick_str :: proc(a, b: string) -> string {
+	return a
+}
+
+pick :: proc{pick_int, pick_str}
+
+grow :: proc(x: int) {
+	{[pick]}(x, missing)
+}
+
+main :: proc() {
+	grow(1)
+}
+`,
+	}
+	for main in cases {
+		expect_no_introduce_param(t, main)
+	}
+
+	source := test.Source {
+		main = `package test
+
+import "util"
+
+grow :: proc(x: int) -> int {
+	return {[util]}.twice(x)
+}
+
+main :: proc() {
+	a := grow(1)
+}
+`,
+		packages = {{pkg = "util", source = `package util
+twice :: proc(x: int) -> int { return x * 2 }
+`}},
+		config = {enable_code_action_introduce_param = true},
+	}
+	test.expect_action_missing(t, &source, INTRODUCE_PARAM_ACTION)
+}
+
+@(test)
+action_introduce_param_named_constant :: proc(t: ^testing.T) {
+	expect_introduce_param(
+		t,
+		`package test
+
+LIMIT :: 4
+
+grow :: proc(x: int) -> int {
+	return x * {[LIMIT]}
+}
+
+main :: proc() {
+	a := grow(1)
+}
+`,
+		`package test
+
+LIMIT :: 4
+
+grow :: proc(x: int, value: int) -> int {
+	return x * value
+}
+
+main :: proc() {
+	a := grow(1, LIMIT)
+}
+`,
+	)
+}

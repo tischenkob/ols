@@ -61,6 +61,9 @@ add_introduce_param_action :: proc(ctx: ^ActionContext) {
 			continue
 		}
 		expr, parent := cast(^ast.Expr)candidate.node, candidate.parent
+		if ident, is_ident := expr.derived.(^ast.Ident); is_ident && !names_value(ctx, ident) {
+			continue
+		}
 
 		base := strings.to_lower(const_name(ctx, expr, parent), context.temp_allocator)
 		if base == "constant" {
@@ -95,6 +98,22 @@ add_introduce_param_action :: proc(ctx: ^ActionContext) {
 			CodeAction{title = "Introduce parameter", kind = "refactor.rewrite", edit = workspace_edit(changes)},
 		)
 	}
+}
+
+// A type, a package or a procedure, builtin or declared, is no value a caller can pass: `copy` as a parameter
+// would shadow the builtin in every call of it.
+names_value :: proc(ctx: ^ActionContext, ident: ^ast.Ident) -> bool {
+	reset_ast_context(ctx.ast_context)
+	symbol, ok := resolve_type_identifier(ctx.ast_context, ident^)
+	if !ok {
+		return false
+	}
+	#partial switch _ in symbol.value {
+	// A group that the call leaves ambiguous resolves to the aggregate of its candidates.
+	case SymbolPackageValue, SymbolProcedureValue, SymbolProcedureGroupValue, SymbolAggregateValue:
+		return false
+	}
+	return !declares_type(ctx, ident, symbol)
 }
 
 holds_selector_or_call :: proc(root: ^ast.Node) -> bool {
