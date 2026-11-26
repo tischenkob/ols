@@ -181,7 +181,13 @@ f :: proc() {
 
 @(test)
 rols_reach_array_length_marker :: proc(t: ^testing.T) {
-	// gap: F2, a cursor on the `?` of `[?]` crashes the server in Evaluate constant, so only the fix may run it
-	// source := reach("package test\n\nx: int\n\nf :: proc() {\n\ts := [{<?>}]struct {\n\t\tp: rawptr,\n\t} {\n\t\t{&x},\n\t}\n\t_ = s\n}\n")
-	// test.expect_action_reach(t, &source, "Surround with block")
+	source := reach("package test\n\nx: int\n\nf :: proc() {\n\ts := [{<?>}]struct {\n\t\tp: rawptr,\n\t} {\n\t\t{&x},\n\t}\n\t_ = s\n}\n")
+	// `s` is used after the statement, so a block would end its life and only "Surround with when" is offered.
+	test.expect_action_reach(t, &source, "Surround with when")
+}
+
+@(test)
+rols_reach_maybe_unwrap_marker :: proc(t: ^testing.T) {
+	source := reach("package test\n\nf :: proc(v: Maybe(int)) {\n\t_ = v.{<?>}\n}\n")
+	test.expect_action_reach(t, &source, "Surround with block")
 }

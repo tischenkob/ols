@@ -109,6 +109,11 @@ evaluate_refuses :: proc(t: ^testing.T) {
 }
 
 @(test)
+evaluate_skips_an_inferred_array_length :: proc(t: ^testing.T) {
+	expect_no_evaluate(t, "package test\nf :: proc() {\n\ts := [{*}?]int{1, 2}\n\t_ = s\n}\n")
+}
+
+@(test)
 evaluate_off_with_its_flag :: proc(t: ^testing.T) {
 	source := test.Source {
 		main = "package test\nK :: 1 {*}+ 2\n",

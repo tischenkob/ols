@@ -37,6 +37,10 @@ add_evaluate_action :: proc(ctx: ^ActionContext) {
 }
 
 evaluate :: proc(node: ^ast.Node, operations: ^int) -> (value: i64, ok: bool) {
+	// The `?` of `[?]` and of `x.?` is a Unary_Expr without an operand.
+	if node == nil {
+		return
+	}
 	#partial switch n in node.derived {
 	case ^ast.Basic_Lit:
 		if n.tok.kind != .Integer {
