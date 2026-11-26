@@ -28,7 +28,7 @@ add_generate_test_action :: proc(ctx: ^ActionContext) {
 	if strings.has_suffix(stem, "_test") {
 		return
 	}
-	decl, found := top_decl_at(document, ctx.range.start)
+	decl, found := top_decl_header_at(document, ctx.range.start)
 	if !found || len(decl.names) != 1 || len(decl.values) != 1 {
 		return
 	}

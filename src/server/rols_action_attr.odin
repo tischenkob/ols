@@ -84,47 +84,9 @@ name_position :: proc(ctx: ^ActionContext, decl: ^ast.Value_Decl) -> common.Posi
 	return common.get_token_range(decl.names[0], ctx.document.ast.src).start
 }
 
-// The file-scope declaration whose header holds the range: its attributes, its names and its type, up to the body of a
-// procedure or the start of any other value. A foreign-block member is left out, since the block may carry the
-// attribute already.
+// The file-scope declaration whose header holds the range, as decl_header_at finds it.
 decl_at_range :: proc(ctx: ^ActionContext) -> ^ast.Value_Decl {
-	decls := make([dynamic]^ast.Value_Decl, context.temp_allocator)
-	for decl in ctx.document.ast.decls {
-		collect(decl, &decls)
-	}
-	for decl in decls {
-		start, end := decl.pos.offset, decl.end.offset
-		for group in decl.attributes {
-			start = min(start, group.pos.offset)
-		}
-		if len(decl.values) > 0 {
-			end = decl.values[0].pos.offset
-			if lit := proc_lit_of(decl); lit != nil && lit.body != nil {
-				end = lit.body.pos.offset
-			}
-		}
-		if start <= ctx.range.start && ctx.range.end <= end {
-			return decl
-		}
-	}
-	return nil
-
-	collect :: proc(stmt: ^ast.Stmt, decls: ^[dynamic]^ast.Value_Decl) {
-		if stmt == nil {
-			return
-		}
-		#partial switch s in stmt.derived {
-		case ^ast.Value_Decl:
-			append(decls, s)
-		case ^ast.When_Stmt:
-			collect(s.body, decls)
-			collect(s.else_stmt, decls)
-		case ^ast.Block_Stmt:
-			for inner in s.stmts {
-				collect(inner, decls)
-			}
-		}
-	}
+	return decl_header_at(ctx.document, ctx.range.start, ctx.range.end)
 }
 
 // The procedure that decl declares. A variable holding a procedure takes the attributes of a variable, which leave out

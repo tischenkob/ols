@@ -16,7 +16,7 @@ add_proc_group_action :: proc(ctx: ^ActionContext) {
 	if !ctx.config.enable_code_action_proc_group {
 		return
 	}
-	decl, found := top_decl_at(ctx.document, ctx.range.start)
+	decl, found := top_decl_header_at(ctx.document, ctx.range.start)
 	if !found || !is_proc_constant(decl) {
 		return
 	}

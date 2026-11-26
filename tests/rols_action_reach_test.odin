@@ -98,9 +98,37 @@ rols_reach_proc_header :: proc(t: ^testing.T) {
 	test.expect_action_reach(t, &source, "Add @(private)")
 	source = reach("package test\n\n{<f>} :: proc(a: int) -> int {\n\treturn a\n}\n")
 	test.expect_action_reach(t, &source, "Add doc comment")
-	// gap: F5, the doc comment and move actions are offered only on the declaration's name
-	// source = reach("package test\n\n{<f :: proc(a: int) -> int {>}\n\treturn a\n}\n")
-	// test.expect_action_reach(t, &source, "Add doc comment")
+	source = reach("package test\n\n{<f :: proc(a: int) -> int {>}\n\treturn a\n}\n")
+	test.expect_action_reach(t, &source, "Add doc comment")
+	test.expect_action_reach(t, &source, "Add #force_inline")
+	source.config.client_create_file_support = true
+	test.expect_action_reach(t, &source, "Move to new file f.odin")
+	source = reach("package test\n\n{<@(private) f :: proc(a: int) -> int {>}\n\treturn a\n}\n")
+	test.expect_action_reach(t, &source, "Remove @(private)")
+}
+
+@(test)
+rols_reach_proc_group_header :: proc(t: ^testing.T) {
+	source := reach(`package test
+
+{<draw_int :: proc(v: int) {>}
+}
+
+draw_str :: proc(s: string) {}
+`)
+	test.expect_action_reach(t, &source, "Make group draw")
+}
+
+@(test)
+rols_reach_struct_header :: proc(t: ^testing.T) {
+	source := reach(`package test
+
+{<Foo :: struct {>}
+	items: [dynamic]int,
+}
+`)
+	test.expect_action_reach(t, &source, "Generate destroy_foo")
+	test.expect_action_reach(t, &source, "Add doc comment")
 }
 
 @(test)
@@ -128,9 +156,9 @@ g :: proc() -> int {
 	test.expect_action_reach(t, &source, "Add @(private)")
 	source = reach("package test\n\nLIMIT :: 10{< >}// the limit\n\ng :: proc() -> int {\n\treturn LIMIT\n}\n")
 	test.expect_action_reach(t, &source, "Add @(private)")
-	// gap: F4, a cursor in the value after its first character misses the attribute actions
-	// source = reach("package test\n\nLIMIT :: {<10>}\n\ng :: proc() -> int {\n\treturn LIMIT\n}\n")
-	// test.expect_action_reach(t, &source, "Add @(private)")
+	source = reach("package test\n\nLIMIT :: {<10>}\n\ng :: proc() -> int {\n\treturn LIMIT\n}\n")
+	test.expect_action_reach(t, &source, "Add @(private)")
+	test.expect_action_reach(t, &source, "Add doc comment")
 }
 
 @(test)

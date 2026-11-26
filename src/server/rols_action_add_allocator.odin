@@ -26,7 +26,7 @@ add_allocator_action :: proc(ctx: ^ActionContext) {
 	if !ctx.config.enable_code_action_add_allocator {
 		return
 	}
-	decl, found := top_decl_at(ctx.document, ctx.range.start)
+	decl, found := top_decl_header_at(ctx.document, ctx.range.start)
 	// A variable can take another procedure, and a declared type keeps the old signature.
 	if !found || decl.is_mutable || decl.type != nil || len(decl.values) != 1 {
 		return

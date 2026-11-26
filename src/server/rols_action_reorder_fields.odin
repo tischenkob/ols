@@ -14,7 +14,7 @@ add_reorder_fields_action :: proc(ctx: ^ActionContext) {
 	if !ctx.config.enable_code_action_reorder_fields {
 		return
 	}
-	decl, found := top_decl_at(ctx.document, ctx.range.start)
+	decl, found := top_decl_header_at(ctx.document, ctx.range.start)
 	if !found || decl.is_mutable || decl.type != nil || len(decl.values) != 1 {
 		return
 	}

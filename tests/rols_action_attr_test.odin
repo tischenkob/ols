@@ -602,9 +602,11 @@ value :: proc() {
 	_ = x
 }
 `)
+	// The header ends with the line where the value starts.
 	expect_no_attr(t, "Add @(private)", `package test
 
-value := 1 +{*} 2
+value := 1 +
+	{*}2
 `)
 	expect_no_attr(
 		t,

@@ -170,6 +170,82 @@ stmt_at_range :: proc(ctx: ^ActionContext) -> (stmts: []^ast.Stmt, index: int, o
 	return list.stmts, list.first, true
 }
 
+/*
+	The file-scope declaration whose header holds start through end. The header runs from the first attribute through
+	the `{` of a procedure body, or else to the end of the line where the first value starts, or where a declaration
+	without a value ends. Declarations under `when` and in blocks at file scope count. A foreign-block member is left
+	out, since the block may carry what an action adds. Of two headers on one line, the later one wins.
+*/
+decl_header_at :: proc(document: ^Document, start, end: int) -> ^ast.Value_Decl {
+	decls := make([dynamic]^ast.Value_Decl, context.temp_allocator)
+	for decl in document.ast.decls {
+		collect(decl, &decls)
+	}
+	src := document.ast.src
+	found: ^ast.Value_Decl
+	for decl in decls {
+		header_start, header_end := decl.pos.offset, line_end(src, decl.end.offset)
+		for group in decl.attributes {
+			header_start = min(header_start, group.pos.offset)
+		}
+		if len(decl.values) > 0 {
+			value := decl.values[0]
+			header_end = line_end(src, value.pos.offset)
+			if lit, is_proc := value.derived.(^ast.Proc_Lit); is_proc && lit.body != nil {
+				header_end = lit.body.pos.offset + 1
+			}
+		}
+		if header_start <= start && end <= header_end && (found == nil || found.pos.offset < decl.pos.offset) {
+			found = decl
+		}
+	}
+	return found
+
+	collect :: proc(stmt: ^ast.Stmt, decls: ^[dynamic]^ast.Value_Decl) {
+		if stmt == nil {
+			return
+		}
+		#partial switch s in stmt.derived {
+		case ^ast.Value_Decl:
+			append(decls, s)
+		case ^ast.When_Stmt:
+			collect(s.body, decls)
+			collect(s.else_stmt, decls)
+		case ^ast.Block_Stmt:
+			for inner in s.stmts {
+				collect(inner, decls)
+			}
+		}
+	}
+
+	// The offset of the line break at or after offset, before a `\r`, or the end of src.
+	line_end :: proc(src: string, offset: int) -> int {
+		end := len(src)
+		if nl := strings.index_byte(src[offset:], '\n'); nl >= 0 {
+			end = offset + nl
+		}
+		if end > offset && src[end - 1] == '\r' {
+			end -= 1
+		}
+		return end
+	}
+}
+
+// The declaration directly at file scope, with one name, whose header holds offset, as decl_header_at finds it.
+top_decl_header_at :: proc(document: ^Document, offset: int) -> (^ast.Value_Decl, bool) {
+	decl := decl_header_at(document, offset, offset)
+	if decl == nil || len(decl.names) != 1 {
+		return nil, false
+	}
+	for stmt in document.ast.decls {
+		if top, is_decl := stmt.derived.(^ast.Value_Decl); is_decl && top == decl {
+			_, is_ident := decl.names[0].derived.(^ast.Ident)
+			return decl, is_ident
+		}
+	}
+	return nil, false
+}
+
 IdentUse :: struct {
 	ident:   ^ast.Ident,
 	parents: []^ast.Node, // outermost first

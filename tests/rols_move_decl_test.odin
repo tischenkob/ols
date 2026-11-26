@@ -406,6 +406,16 @@ Sha{*}pe :: struct {}
 	test.expect_action(t, &source, {"Move to new file shape.odin", "Move to a.odin", "Move to b.odin"})
 }
 
+// The action takes the whole header, and `ols query move` still needs the position on the name.
+@(test)
+move_decl_off_the_name_refused_by_the_engine :: proc(t: ^testing.T) {
+	main := "package test\n\nShape :: str{*}uct {}\n"
+	source := move_source(main, {{"b.odin", "package test\n"}})
+	test.expect_move_declaration(t, &source, "b.odin", {}, "not on the name")
+	source = move_source(main, {{"b.odin", "package test\n"}})
+	test.expect_action(t, &source, {"Move to new file shape.odin", "Move to b.odin"})
+}
+
 @(test)
 move_decl_action_not_offered_without_create_support :: proc(t: ^testing.T) {
 	source := move_source(`package test

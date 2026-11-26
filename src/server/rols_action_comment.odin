@@ -18,7 +18,7 @@ add_comment_action :: proc(ctx: ^ActionContext) {
 
 // Odin doc comments are prose, so the stub is one line rather than a tag per parameter.
 add_doc_comment :: proc(ctx: ^ActionContext) {
-	decl, found := top_decl_at(ctx.document, ctx.range.start)
+	decl, found := top_decl_header_at(ctx.document, ctx.range.start)
 	if !found || decl.docs != nil {
 		return
 	}

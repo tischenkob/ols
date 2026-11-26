@@ -12,7 +12,12 @@ add_move_decl_action :: proc(ctx: ^ActionContext) {
 	if !ctx.config.enable_code_action_move_decl {
 		return
 	}
-	move, _, ok := prepare_move(ctx.document, ctx.range.start)
+	// The action takes the whole header, and prepare_move keeps the CLI's position on the name.
+	header, found := top_decl_header_at(ctx.document, ctx.range.start)
+	if !found {
+		return
+	}
+	move, _, ok := prepare_move(ctx.document, header.names[0].pos.offset)
 	if !ok {
 		return
 	}

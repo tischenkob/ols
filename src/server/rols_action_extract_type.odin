@@ -191,7 +191,7 @@ spelled_elsewhere :: proc(ctx: ^ActionContext, text: string) -> bool {
 }
 
 add_inline_alias :: proc(ctx: ^ActionContext) {
-	decl, found := top_decl_at(ctx.document, ctx.range.start)
+	decl, found := top_decl_header_at(ctx.document, ctx.range.start)
 	if !found || decl.is_mutable || decl.type != nil || len(decl.values) != 1 {
 		return
 	}
