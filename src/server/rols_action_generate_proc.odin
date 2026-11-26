@@ -36,6 +36,13 @@ add_generate_proc_action :: proc(ctx: ^ActionContext) {
 	if _, resolved := resolve_type_identifier(ctx.ast_context, callee^); resolved {
 		return
 	}
+	// A declaration that does not resolve, such as an alias of an intrinsic, still takes the name.
+	if callee.name in ctx.ast_context.globals {
+		return
+	}
+	if _, indexed := lookup(callee.name, ctx.document.package_name, ctx.document.fullpath); indexed {
+		return
+	}
 
 	src := ctx.document.ast.src
 	sb := strings.builder_make(context.temp_allocator)

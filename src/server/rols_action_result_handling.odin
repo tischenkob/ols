@@ -98,6 +98,12 @@ add_result_handling_action :: proc(ctx: ^ActionContext) {
 	if bound >= len(results) {
 		return
 	}
+	// `return f()` passes on every value of f, so the values left after or_return or or_else must
+	// still match the procedure's results.
+	ret, is_return := bind.derived.(^ast.Return_Stmt)
+	if is_return && len(ret.results) == 1 && len(results) - 1 != len(proc_results) {
+		return
+	}
 
 	// `x := f() or_return` needs a result left over once the error is taken off.
 	if propagates && (is_stmt || len(results) > 1) {

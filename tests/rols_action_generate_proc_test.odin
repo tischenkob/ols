@@ -397,3 +397,19 @@ main :: proc() {
 	}
 	test.expect_action_missing(t, &again, "Generate procedure name")
 }
+
+// An alias of an intrinsic does not resolve, but it declares the name.
+@(test)
+generate_proc_alias_of_an_intrinsic :: proc(t: ^testing.T) {
+	expect_no_generate_proc(t, `package test
+
+import "base:intrinsics"
+
+name :: intrinsics.objc_send
+
+main :: proc() {
+	x := 5
+	na{*}me(x, "leftShoulder")
+}
+`)
+}

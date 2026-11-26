@@ -1035,3 +1035,68 @@ main :: proc() {
 	}
 	test.expect_action_missing(t, &source, HANDLE_IF_ACTION)
 }
+
+// `return g() or_return` would pass on one value where the procedure returns two.
+@(test)
+result_or_return_return_passes_every_value :: proc(t: ^testing.T) {
+	expect_no_result_action(
+		t,
+		OR_RETURN_ACTION,
+		`package test
+
+Error :: enum { None, Bad }
+
+g :: proc() -> (int, Error) { return 1, .None }
+
+f :: proc() -> (n: int, err: Error) {
+	return g({*})
+}
+`,
+	)
+}
+
+@(test)
+result_or_else_return_passes_every_value :: proc(t: ^testing.T) {
+	expect_no_result_action(
+		t,
+		OR_ELSE_ACTION,
+		`package test
+
+Error :: enum { None, Bad }
+
+g :: proc() -> (int, Error) { return 1, .None }
+
+f :: proc() -> (n: int, err: Error) {
+	return g({*})
+}
+`,
+	)
+}
+
+@(test)
+result_or_else_return_one_value :: proc(t: ^testing.T) {
+	expect_result_action(
+		t,
+		OR_ELSE_ACTION,
+		`package test
+
+Error :: enum { None, Bad }
+
+g :: proc() -> (int, Error) { return 1, .None }
+
+f :: proc() -> int {
+	return g({*})
+}
+`,
+		`package test
+
+Error :: enum { None, Bad }
+
+g :: proc() -> (int, Error) { return 1, .None }
+
+f :: proc() -> int {
+	return g() or_else 0
+}
+`,
+	)
+}
