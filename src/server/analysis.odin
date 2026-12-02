@@ -1318,7 +1318,7 @@ resolve_function_overload :: proc(ast_context: ^AstContext, group: ^ast.Proc_Gro
 		// quick fix for evaluating where exprs with the map overloads
 		if where_expr, ok := arg_expr.derived.(^ast.Binary_Expr); ok && where_expr.op.kind == .Where {
 			// rols: a member that the build leaves out
-			if group_member_is_gated_off(where_expr.right, common.config.checker_args) {
+			if group_member_is_gated_off(where_expr.right) {
 				continue
 			}
 			expr = where_expr.left
