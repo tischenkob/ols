@@ -1202,6 +1202,7 @@ write_requalified_fields :: proc(
 		.Const,
 		.Any_Int,
 		.Subtype,
+		.Soa_Split,
 		.By_Ptr,
 		.No_Broadcast,
 		.No_Capture,

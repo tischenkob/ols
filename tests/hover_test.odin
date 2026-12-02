@@ -4343,7 +4343,8 @@ ast_hover_soa_slice_field :: proc(t: ^testing.T) {
 		}
 		`,
 	}
-	test.expect_hover(t, &source, "foos.x: [^]int")
+	// rols: a column is a slice since Odin dev-2026-12
+	test.expect_hover(t, &source, "foos.x: []int")
 }
 
 @(test)
@@ -4360,7 +4361,8 @@ ast_hover_identifier_soa_slice_field :: proc(t: ^testing.T) {
 		}
 		`,
 	}
-	test.expect_hover(t, &source, "test.x: [^]int")
+	// rols: a column is a slice since Odin dev-2026-12
+	test.expect_hover(t, &source, "test.x: []int")
 }
 
 @(test)

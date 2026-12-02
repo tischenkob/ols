@@ -1000,6 +1000,20 @@ add_soa_field_completion :: proc(
 		return
 	}
 	if symbol, ok := resolve_type_expression(ast_context, expr); ok {
+		// rols: an array element has the lanes x, y, z and w as columns
+		if array, is_array := symbol.value.(SymbolFixedArrayValue); is_array && .SoaPointer not_in selector.flags {
+			for lane in SOA_LANES[:soa_lane_count(ast_context, array)] {
+				resolved := Symbol {
+					name  = lane,
+					type  = .Field,
+					range = symbol.range,
+					pkg   = parent_name,
+					value = soa_column_value(array.expr, size),
+				}
+				build_documentation(ast_context, &resolved)
+				append(results, CompletionResult{symbol = resolved})
+			}
+		}
 		if v, ok := symbol.value.(SymbolStructValue); ok {
 			for name, i in v.names {
 				if name == "_" {
@@ -1021,15 +1035,15 @@ add_soa_field_completion :: proc(
 					} else {
 						continue
 					}
-				} else if size != nil {
-					resolved.value = SymbolFixedArrayValue {
+				} else if symbol_struct_value_has_soa_split(v, i) {
+					// rols: a `#soa_split` field is an `#soa[]` view of its own columns
+					resolved.value = SymbolSliceValue {
 						expr = v.types[i],
-						len  = size,
 					}
+					resolved.flags |= {.Soa}
 				} else {
-					resolved.value = SymbolMultiPointerValue {
-						expr = v.types[i],
-					}
+					// rols: a slice, or an array in an `#soa[N]T`
+					resolved.value = soa_column_value(v.types[i], size)
 				}
 				resolved.name = name
 				build_documentation(ast_context, &resolved)

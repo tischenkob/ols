@@ -2428,6 +2428,11 @@ visit_struct_field_list :: proc(p: ^Printer, list: ^ast.Field_List, options := L
 			document = cons(document, text("#subtype"), break_with_no_newline())
 		}
 
+		// rols: the prefix of Odin dev-2026-12
+		if .Soa_Split in field.flags {
+			document = cons(document, text("#soa_split"), break_with_no_newline())
+		}
+
 		name_options := List_Options{.Add_Comma}
 
 		if (.Enforce_Newline in options) {
@@ -2940,6 +2945,10 @@ get_struct_field_name_width :: proc(field: ^ast.Field) -> int {
 	}
 	if .Subtype in field.flags {
 		width += 9 // "#subtype "
+	}
+	// rols: the prefix of Odin dev-2026-12
+	if .Soa_Split in field.flags {
+		width += 11 // "#soa_split "
 	}
 
 	return width

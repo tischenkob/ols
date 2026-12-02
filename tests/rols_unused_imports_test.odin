@@ -36,6 +36,28 @@ use :: proc() -> int {
 	test.expect_unused_imports(t, &source, {"a"})
 }
 
+// Odin dev-2026-12 calls a procedure of another package by name in an `asm` template.
+@(test)
+import_named_only_in_an_asm_template_is_used :: proc(t: ^testing.T) {
+	source := test.Source {
+		main     = `package test
+
+import "a"
+import "b"
+
+call_by_name :: asm(p: rawptr) -> (n: uint) [
+	p = %rdi,
+	n = %rax,
+	#align_stack,
+] {
+	call a.entry
+}
+`,
+		packages = a_and_b_packages(),
+	}
+	test.expect_unused_imports(t, &source, {"b"})
+}
+
 @(test)
 aliased_import_reached_only_through_a_type_is_unused :: proc(t: ^testing.T) {
 	source := test.Source {

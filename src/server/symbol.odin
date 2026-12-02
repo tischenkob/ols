@@ -34,6 +34,8 @@ SymbolStructValue :: struct {
 	from_usings:       []int,
 	unexpanded_usings: []int,
 	objc_ivars:        []int,
+	// rols: the `#soa_split` fields
+	soa_splits:        []int,
 	poly:              ^ast.Field_List,
 	poly_names:        []string, // The resolved names for the poly fields
 	args:              []^ast.Expr, //The arguments in the call expression for poly
@@ -288,6 +290,8 @@ SymbolStructValueBuilder :: struct {
 	from_usings:       [dynamic]int,
 	unexpanded_usings: [dynamic]int,
 	objc_ivars:        [dynamic]int,
+	// rols: the `#soa_split` fields
+	soa_splits:        [dynamic]int,
 	poly:              ^ast.Field_List,
 	poly_names:        [dynamic]string,
 	where_clauses:     [dynamic]^ast.Expr,
@@ -315,6 +319,8 @@ symbol_struct_value_builder_make_none :: proc(allocator := context.allocator) ->
 		from_usings = make([dynamic]int, allocator),
 		unexpanded_usings = make([dynamic]int, allocator),
 		objc_ivars = make([dynamic]int, allocator),
+		// rols: the `#soa_split` fields
+		soa_splits = make([dynamic]int, allocator),
 		poly_names = make([dynamic]string, allocator),
 		backing_types = make(map[int]^ast.Expr, allocator),
 		bit_sizes = make(map[int]^ast.Expr, allocator),
@@ -338,6 +344,8 @@ symbol_struct_value_builder_make_symbol :: proc(
 		from_usings = make([dynamic]int, allocator),
 		unexpanded_usings = make([dynamic]int, allocator),
 		objc_ivars = make([dynamic]int, allocator),
+		// rols: the `#soa_split` fields
+		soa_splits = make([dynamic]int, allocator),
 		poly_names = make([dynamic]string, allocator),
 		backing_types = make(map[int]^ast.Expr, allocator),
 		bit_sizes = make(map[int]^ast.Expr, allocator),
@@ -362,6 +370,8 @@ symbol_struct_value_builder_make_symbol_symbol_struct_value :: proc(
 		from_usings = slice.to_dynamic(v.from_usings, allocator),
 		unexpanded_usings = slice.to_dynamic(v.unexpanded_usings, allocator),
 		objc_ivars = slice.to_dynamic(v.objc_ivars, allocator),
+		// rols: the `#soa_split` fields
+		soa_splits = slice.to_dynamic(v.soa_splits, allocator),
 		poly_names = slice.to_dynamic(v.poly_names, allocator),
 		backing_types = v.backing_types,
 		bit_sizes = v.bit_sizes,
@@ -397,6 +407,8 @@ to_symbol_struct_value :: proc(b: SymbolStructValueBuilder) -> SymbolStructValue
 		from_usings = b.from_usings[:],
 		unexpanded_usings = b.unexpanded_usings[:],
 		objc_ivars = b.objc_ivars[:],
+		// rols: the `#soa_split` fields
+		soa_splits = b.soa_splits[:],
 		poly = b.poly,
 		poly_names = b.poly_names[:],
 		backing_types = b.backing_types,
@@ -423,6 +435,10 @@ write_struct_type :: proc(
 				if .Using in field.flags {
 					append(&b.unexpanded_usings, len(b.types))
 					append(&b.usings, len(b.types))
+				}
+				// rols: the `#soa_split` fields
+				if .Soa_Split in field.flags {
+					append(&b.soa_splits, len(b.types))
 				}
 
 				append(&b.names, identifier.name)
@@ -518,6 +534,10 @@ write_symbol_struct_value :: proc(
 	}
 	for ivar in v.objc_ivars {
 		append(&b.objc_ivars, ivar + base_index)
+	}
+	// rols: the `#soa_split` fields
+	for split in v.soa_splits {
+		append(&b.soa_splits, split + base_index)
 	}
 	for k, value in v.backing_types {
 		b.backing_types[k + base_index] = value
@@ -888,6 +908,8 @@ free_symbol :: proc(symbol: Symbol, allocator: mem.Allocator) {
 		delete(v.from_usings, allocator)
 		delete(v.unexpanded_usings, allocator)
 		delete(v.objc_ivars, allocator)
+		// rols: the `#soa_split` fields
+		delete(v.soa_splits, allocator)
 		for p in v.poly_names {
 			delete(p, allocator)
 		}

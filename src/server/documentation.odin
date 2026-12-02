@@ -616,13 +616,10 @@ write_struct_hover :: proc(sb: ^strings.Builder, ast_context: ^AstContext, v: Sy
 		return
 	}
 
-	using_prefix := "using "
 	longestNameLen := 0
 	for name, i in v.names {
-		l := len(name)
-		if symbol_struct_value_has_using(v, i) {
-			l += len(using_prefix)
-		}
+		// rols: `using` and `#soa_split`
+		l := len(name) + len(struct_field_prefix(v, i))
 		if l > longestNameLen {
 			longestNameLen = l
 		}
@@ -660,11 +657,10 @@ write_struct_hover :: proc(sb: ^strings.Builder, ast_context: ^AstContext, v: Sy
 		write_docs(sb, v.docs, i, depth + 1)
 		write_indent(sb, depth + 1)
 
-		name_len := len(v.names[i])
-		if symbol_struct_value_has_using(v, i) {
-			strings.write_string(sb, using_prefix)
-			name_len += len(using_prefix)
-		}
+		// rols: `using` and `#soa_split`
+		prefix := struct_field_prefix(v, i)
+		strings.write_string(sb, prefix)
+		name_len := len(v.names[i]) + len(prefix)
 		fmt.sbprintf(sb, "%s:%*s", v.names[i], longestNameLen - name_len + 1, "")
 		write_node(sb, ast_context, v.types[i], v.names[i], depth + 1)
 		if bit_size, ok := v.bit_sizes[i]; ok {
@@ -1148,10 +1144,12 @@ directive_docs: map[string]string = {
 	"align"                    = "```odin\n#align\n```\n\nThis tag can be applied to a `struct` or `union`. When `#align` is passed an integer `N` (as in `#align N`), it specifies that the `struct` will be aligned to `N` bytes. The `struct`’s fields will remain in source-order.",
 	"no_nil"                   = "```odin\n#no_nil\n```\n\nThis tag can be applied to a union to not allow `nil` values.",
 	"simple"                   = "```odin\n#simple\n```\n\nThis tag can be applied to a `struct`. Forces a struct to use simple comparison if all of the fields are 'nearly simply comparable'",
+	// rols: the prefix of Odin dev-2026-12
+	"soa_split"                = "```odin\n#soa_split\n```\n\nThis prefix can be applied to a `struct` field whose type is a `struct` or an array of up to 4 elements. An `#soa` array of the struct stores the field's own fields, or the lanes `x`, `y`, `z` and `w` of the array, as columns of their own. Outside an `#soa` array the layout does not change.",
 	// Control statements
 	"partial"                  = "```odin\n#partial\n```\n\nBy default all `case`s of an `enum` or `union` have to be covered in a `switch` statement. The reason for this requirement is because it makes accidental bugs less likely. However, the `#partial` tag allows you to not have to write out cases that you don’t need to handle.\n\nThe `#partial` directive can also be used to initialize an enumerated array.",
 	// Procedure parameters
-	"no_alias"                 = "```odin\n#no_alias\n```\n\nThis tag can be applied to a procedure parameter that is a pointer. This is a hint to the compiler that this parameter will not alias other parameters. This is equivalent to C’s `__restrict`.",
+	"no_alias"                 = "```odin\n#no_alias\n```\n\nThis tag can be applied to a procedure parameter that is a pointer, slice, string, dynamic array, or `#soa` slice or dynamic array. This is a hint to the compiler that the memory it points to does not overlap that of the other parameters. This is equivalent to C’s `__restrict`.",
 	"any_int"                  = "```odin\n#any_int\n```\n\n`#any_int` enables implicit casts to a procedure’s integer type at the call site. A parameter with `#any_int` must be an integer.",
 	"caller_location"          = "```odin\n#caller_location\n```\n\n`#caller_location` sets a parameter’s default value to the location of the code calling the procedure. The location value has the type `runtime.Source_Code_Location`. `#caller_location` may only be used as a default value for procedure parameters.",
 	"caller_expression"        = "```odin\n#caller_expression\n// or\n#caller_expression(<count>)\n```\n\n`#caller_expression` gives a procedure the entire call expression or the expression used to create a parameter. `#caller_expression` may only be used as a default value for procedure parameters.",

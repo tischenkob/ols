@@ -21,7 +21,7 @@ Field_Layout :: struct {
 LAYOUT_MAX_DEPTH :: 32
 LAYOUT_MAX_SIMD_ALIGN :: 16
 
-@(private = "file")
+// rols: package-visible for rols_soa.odin
 align_forward :: proc(x, align: i64) -> i64 {
 	if align <= 1 {
 		return x
@@ -234,7 +234,7 @@ enum_value_range :: proc(ast_context: ^AstContext, v: SymbolEnumValue, depth: in
 	return lo, hi, true
 }
 
-@(private = "file")
+// rols: package-visible for rols_soa.odin
 array_count :: proc(ast_context: ^AstContext, len_expr: ^ast.Expr, depth: int) -> (count: i64, ok: bool) {
 	if n, is_const := eval_const_int(ast_context, len_expr, depth + 1); is_const {
 		return n, true
@@ -425,6 +425,14 @@ soa_element_fields :: proc(
 			if i < len(v.from_usings) && v.from_usings[i] != -1 {
 				continue
 			}
+			// rols: the columns of a `#soa_split` field
+			if symbol_struct_value_has_soa_split(v, i) {
+				if depth > LAYOUT_MAX_DEPTH {
+					return layouts, false
+				}
+				append(&layouts, ..(soa_element_fields(ast_context, v.types[i], depth + 1) or_return)[:])
+				continue
+			}
 			append(&layouts, type_expr_layout(ast_context, v.types[i], depth + 1) or_return)
 		}
 		return layouts, true
@@ -485,11 +493,8 @@ symbol_layout :: proc(ast_context: ^AstContext, symbol: Symbol, depth := 0) -> (
 		n := array_count(ast_context, v.len, depth + 1) or_return
 		if .Soa in symbol.flags {
 			fields := soa_element_fields(ast_context, v.expr, depth + 1) or_return
-			size, align: i64 = 0, 1
-			for f in fields {
-				size = align_forward(size, f.align) + f.size * n
-				align = max(align, f.align)
-			}
+			// rols: the compiler staggers inline columns
+			size, align := soa_inline_layout(fields[:], n)
 			return {align_forward(size, align), align}, true
 		}
 		elem := type_expr_layout(ast_context, v.expr, depth + 1) or_return
@@ -501,6 +506,13 @@ symbol_layout :: proc(ast_context: ^AstContext, symbol: Symbol, depth := 0) -> (
 	case SymbolDynamicArrayValue:
 		if .Soa in symbol.flags {
 			fields := soa_element_fields(ast_context, v.expr, depth + 1) or_return
+			// rols: `#soa[dynamic; N]T` holds its columns inline, then its length
+			if v.cap != nil {
+				n := eval_const_int(ast_context, v.cap, depth + 1) or_return
+				size, align := soa_inline_layout(fields[:], n)
+				align = max(align, word)
+				return {align_forward(align_forward(size, word) + word, align), align}, true
+			}
 			return {i64(len(fields)) * ptr + 2 * word + allocator_layout().size, max(ptr, word)}, true
 		}
 		if v.cap != nil {

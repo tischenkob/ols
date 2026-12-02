@@ -4525,7 +4525,8 @@ ast_completion_soa_slice_fields :: proc(t: ^testing.T) {
 		`,
 	}
 
-	test.expect_completion_docs(t, &source, "", {"foos.x: [^]int", "foos.y: [^]string"})
+	// rols: a column is a slice since Odin dev-2026-12
+	test.expect_completion_docs(t, &source, "", {"foos.x: []int", "foos.y: []string"})
 }
 
 @(test)

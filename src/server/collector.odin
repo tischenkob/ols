@@ -220,6 +220,10 @@ collect_struct_fields :: proc(
 					append(&b.unexpanded_usings, len(b.names) - 1)
 					append(&b.usings, len(b.names) - 1)
 				}
+				// rols: the `#soa_split` fields
+				if .Soa_Split in field.flags {
+					append(&b.soa_splits, len(b.names) - 1)
+				}
 
 				append(&b.ranges, common.get_token_range(n, file.src))
 

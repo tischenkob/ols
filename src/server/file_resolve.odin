@@ -309,8 +309,7 @@ resolve_binary_expr :: proc(binary: ^ast.Binary_Expr, data: ^FileResolveData) {
 	}
 }
 
-// rols: symbols are heap-allocated so the map can hold pointers
-@(private = "file")
+// rols: symbols are heap-allocated so the map can hold pointers, and rols_asm.odin calls this
 resolve_node :: proc(node: ^ast.Node, data: ^FileResolveData) {
 	if node == nil {
 		return
@@ -708,6 +707,9 @@ resolve_node :: proc(node: ^ast.Node, data: ^FileResolveData) {
 	case ^ast.Proc_Type:
 		resolve_node(n.params, data)
 		resolve_node(n.results, data)
+	// rols: an `asm` template can name procedures and packages
+	case ^ast.Asm_Template:
+		resolve_asm_template(n, data)
 	case ^ast.Pointer_Type:
 		resolve_node(n.elem, data)
 	case ^ast.Array_Type:

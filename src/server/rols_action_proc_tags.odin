@@ -190,7 +190,17 @@ CONTEXTLESS_BUILTINS :: []string {
 }
 
 // Calling conventions that pass no context.
-NO_CONTEXT_CONVENTIONS :: []string{"contextless", "c", "cdecl", "system", "std", "stdcall", "fastcall", "none"}
+NO_CONTEXT_CONVENTIONS :: []string {
+	"contextless",
+	"c",
+	"cdecl",
+	"system",
+	"std",
+	"stdcall",
+	"fastcall",
+	"vectorcall",
+	"none",
+}
 
 // Whether every call in the procedure is a type conversion, a builtin without context, or a call of a procedure whose
 // calling convention passes no context. A group, an unresolved callee and an `->` call count as needing a context.

@@ -160,6 +160,17 @@ main :: proc() {
 }
 
 // A read of `context`, a call of a procedure that takes a context, and a use as a procedure value each refuse.
+// Odin dev-2026-12 adds "vectorcall", which passes no context either.
+@(test)
+proc_tags_add_contextless_calls_vectorcall :: proc(t: ^testing.T) {
+	expect_proc_tag(
+		t,
+		ADD_CONTEXTLESS,
+		"package test\n\nhelper :: proc \"vectorcall\" (x: int) -> int {\n\treturn x\n}\n\nca{*}lc :: proc(x: int) -> int {\n\treturn helper(x)\n}\n",
+		"package test\n\nhelper :: proc \"vectorcall\" (x: int) -> int {\n\treturn x\n}\n\ncalc :: proc \"contextless\" (x: int) -> int {\n\treturn helper(x)\n}\n",
+	)
+}
+
 @(test)
 proc_tags_add_contextless_refusals :: proc(t: ^testing.T) {
 	expect_no_proc_tag(t, ADD_CONTEXTLESS, `package test
