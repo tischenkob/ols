@@ -183,8 +183,8 @@ regex_syntax :: proc(ctx: ^LintContext, call: ^ast.Call_Expr, diags: ^[dynamic]D
 	if len(call.args) == 0 do return
 	lit, is_literal := call.args[0].derived.(^ast.Basic_Lit)
 	if !is_literal || lit.tok.kind != .String do return
-	pattern, _, unquoted := strconv.unquote_string(lit.tok.text, context.temp_allocator)
-	if !unquoted do return
+	pattern, _, unquote_err := strconv.unquote_string(lit.tok.text, context.temp_allocator)
+	if unquote_err != nil do return
 
 	expression, err := regex.create(pattern, {}, context.temp_allocator, context.temp_allocator)
 	if err == nil {

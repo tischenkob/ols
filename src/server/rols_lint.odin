@@ -317,8 +317,10 @@ walk_when_branches :: proc(visitor: ^ast.Visitor, w: ^Walker, stmt: ^ast.When_St
 // One AST walk; every lint sees every node and checks its own config key. files, when given, stands in for the
 // files of the package.
 @(private = "file")
-walk_lints :: proc(document: ^Document, config: ^common.Config, files: []Package_File) -> Walker {
-	w := Walker {
+walk_lints :: proc(document: ^Document, config: ^common.Config, files: []Package_File) -> ^Walker {
+	// In temp memory, since the context points into the walker.
+	w := new(Walker, context.temp_allocator)
+	w^ = {
 		ctx = {
 			document = document,
 			config = config,
@@ -339,7 +341,7 @@ walk_lints :: proc(document: ^Document, config: ^common.Config, files: []Package
 	w.ctx.ast_context = &w.when_env.ast_context
 	w.ctx.when_env = &w.when_env
 	visitor := ast.Visitor {
-		data = &w,
+		data = w,
 		visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
 			if node == nil do return nil
 			w := (^Walker)(visitor.data)

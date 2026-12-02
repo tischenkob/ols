@@ -89,8 +89,8 @@ const_int :: proc(
 			if len(v.tok.text) < 3 {
 				return
 			}
-			r, _, tail := strconv.unquote_char(v.tok.text[1:len(v.tok.text) - 1], '\'') or_return
-			if tail != "" {
+			r, _, tail, err := strconv.unquote_char(v.tok.text[1:len(v.tok.text) - 1], '\'')
+			if err != nil || tail != "" {
 				return
 			}
 			return int(r), true

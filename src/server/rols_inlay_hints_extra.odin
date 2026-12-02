@@ -158,8 +158,8 @@ fold_constant :: proc(expr: ^ast.Expr, document: ^Document, depth: int) -> (resu
 			n := strconv.parse_i64_maybe_prefixed(v.tok.text) or_return
 			return n, true
 		case .String:
-			text, _, unquoted := strconv.unquote_string(v.tok.text, context.temp_allocator)
-			if !unquoted {
+			text, _, err := strconv.unquote_string(v.tok.text, context.temp_allocator)
+			if err != nil {
 				return
 			}
 			return text, true
