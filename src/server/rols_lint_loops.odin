@@ -578,9 +578,8 @@ loop_side_effect_free :: proc(expr: ^ast.Expr) -> bool {
 	return false
 }
 
-// `for x in m[k]` reads the length through the slot pointer, which is nil for a missing key. Only
-// dynamic array, map and fixed array values actually read through it; slice and string values
-// iterate zero times, so they are left alone.
+// Reading `t[a][b]` where `t[a]` is a map lookup crashes when `a` is missing, since the compiler indexes
+// the inner map through the slot pointer, which is nil then (Odin dev-2026-12). Only ranges are judged.
 @(private = "file")
 range_map_lookup :: proc(ctx: ^LintContext, stmt: ^ast.Range_Stmt, diags: ^[dynamic]Diagnostic) {
 	if stmt.expr == nil {
@@ -590,16 +589,17 @@ range_map_lookup :: proc(ctx: ^LintContext, stmt: ^ast.Range_Stmt, diags: ^[dyna
 	if !is_index {
 		return
 	}
-	value, is_map, ok := index_element(ctx, index)
-	if !ok || !is_map {
+	if _, is_map, ok := index_element(ctx, index); !ok || !is_map {
 		return
 	}
-	#partial switch t in unparen(value).derived {
-	case ^ast.Dynamic_Array_Type, ^ast.Map_Type:
-	case ^ast.Array_Type:
-		if t.len == nil do return // a slice
-	case:
-		return
+	for {
+		index, is_index = unparen(index.expr).derived.(^ast.Index_Expr)
+		if !is_index {
+			return
+		}
+		if _, is_map, ok := index_element(ctx, index); ok && is_map {
+			break
+		}
 	}
 	append(
 		diags,
@@ -608,8 +608,9 @@ range_map_lookup :: proc(ctx: ^LintContext, stmt: ^ast.Range_Stmt, diags: ^[dyna
 			severity = .Warning,
 			code = "range-map-lookup",
 			message = fmt.tprintf(
-				"'%s' is a map lookup; bind it to a name before ranging over it",
+				"'%s' crashes when '%s' has no entry; bind that lookup to a name first",
 				node_text(ctx.src, stmt.expr),
+				node_text(ctx.src, index),
 			),
 		},
 	)

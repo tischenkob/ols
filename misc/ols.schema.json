@@ -687,7 +687,7 @@
 		},
 		"enable_lint_loops": {
 			"type": "boolean",
-			"description": "Report loop mistakes: a body that always exits on the first iteration, a condition nothing in the body changes, an empty infinite loop, a range that runs one past the end, and a range over a map lookup whose value is a dynamic array, map or fixed array, which reads through a nil slot for a missing key.",
+			"description": "Report loop mistakes: a body that always exits on the first iteration, a condition nothing in the body changes, an empty infinite loop, a range that runs one past the end, and a range over a lookup in a map that is itself a map lookup, which crashes when the outer key is missing.",
 			"default": true
 		},
 		"enable_lint_dead_store": {

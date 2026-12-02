@@ -32,7 +32,7 @@ fo{*}o :: proc(a: int, s: string) -> int {
 		{
 			{
 				"main_test.odin",
-				"#+build !wasi\n#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_foo :: proc(t: ^testing.T) {\n\tresult := foo(0, \"\")\n\ttesting.expect_value(t, result, 0)\n}\n",
+				"#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_foo :: proc(t: ^testing.T) {\n\tresult := foo(0, \"\")\n\ttesting.expect_value(t, result, 0)\n}\n",
 			},
 		},
 	)
@@ -87,7 +87,7 @@ pa{*}rse :: proc(s: string, p: ^Point) -> (Point, bool) {
 		{
 			{
 				"main_test.odin",
-				"#+build !wasi\n#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_parse :: proc(t: ^testing.T) {\n\ta, b := parse(\"\", nil)\n\ttesting.expect_value(t, a, Point{})\n\ttesting.expect_value(t, b, false)\n}\n",
+				"#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_parse :: proc(t: ^testing.T) {\n\ta, b := parse(\"\", nil)\n\ttesting.expect_value(t, a, Point{})\n\ttesting.expect_value(t, b, false)\n}\n",
 			},
 		},
 	)
@@ -129,7 +129,7 @@ fo{*}o :: proc(a: int) {
 		{
 			{
 				"bar_test.odin",
-				"#+build !wasi\n#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_foo :: proc(t: ^testing.T) {\n\tfoo(0)\n}\n",
+				"#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_foo :: proc(t: ^testing.T) {\n\tfoo(0)\n}\n",
 			},
 		},
 	)
@@ -204,7 +204,7 @@ fo{*}o :: proc() {
 	)
 }
 
-// Corpus: karl2d karl2d.odin:692, see docs/corpus-validation.md. core:testing does not compile on js, wasi, orca
+// Corpus: karl2d karl2d.odin:692, see docs/corpus-validation.md. core:testing does not compile on js, orca
 // or freestanding, and an importer may build the package there, so a created test file leaves out each of
 // those that its source builds on.
 @(test)
@@ -248,7 +248,7 @@ fo{*}o :: proc() {
 
 @(test)
 generate_test_refused_for_source_only_on_targets_without_core_testing :: proc(t: ^testing.T) {
-	source := generate_source(`#+build js, wasi
+	source := generate_source(`#+build js, orca
 package test
 
 fo{*}o :: proc() {
@@ -272,7 +272,7 @@ fo{*}o :: proc() {
 		{
 			{
 				"main_test.odin",
-				"#+build !wasi\n#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_foo :: proc(t: ^testing.T) {\n\tfoo()\n}\n",
+				"#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_foo :: proc(t: ^testing.T) {\n\tfoo()\n}\n",
 			},
 		},
 	)
@@ -311,7 +311,7 @@ f{*} :: proc() -> E {
 		{
 			{
 				"main_test.odin",
-				"#+build !wasi\n#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_f :: proc(t: ^testing.T) {\n\tresult := f()\n\ttesting.expect_value(t, result, E{})\n}\n",
+				"#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_f :: proc(t: ^testing.T) {\n\tresult := f()\n\ttesting.expect_value(t, result, E{})\n}\n",
 			},
 		},
 	)
@@ -335,7 +335,7 @@ f{*} :: proc() -> tm.Time {
 		{
 			{
 				"main_test.odin",
-				"#+build !wasi\n#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\nimport tm \"core:time\"\n\n@(test)\ntest_f :: proc(t: ^testing.T) {\n\tresult := f()\n\ttesting.expect_value(t, result, tm.Time{})\n}\n",
+				"#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\nimport tm \"core:time\"\n\n@(test)\ntest_f :: proc(t: ^testing.T) {\n\tresult := f()\n\ttesting.expect_value(t, result, tm.Time{})\n}\n",
 			},
 		},
 	)
@@ -435,7 +435,7 @@ f{*} :: proc(n: int) -> ([]int, [dynamic]int, map[string]int) {
 		{
 			{
 				"main_test.odin",
-				"#+build !wasi\n#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_f :: proc(t: ^testing.T) {\n\ta, b, c := f(0)\n\tdefer delete(a)\n\tdefer delete(b)\n\tdefer delete(c)\n\ttesting.expect(t, len(a) == 0)\n\ttesting.expect(t, len(b) == 0)\n\ttesting.expect(t, len(c) == 0)\n}\n",
+				"#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_f :: proc(t: ^testing.T) {\n\ta, b, c := f(0)\n\tdefer delete(a)\n\tdefer delete(b)\n\tdefer delete(c)\n\ttesting.expect(t, len(a) == 0)\n\ttesting.expect(t, len(b) == 0)\n\ttesting.expect(t, len(c) == 0)\n}\n",
 			},
 		},
 	)
@@ -459,7 +459,7 @@ f{*} :: proc(s: string, allocator := context.allocator, n: int, flag := false) {
 		{
 			{
 				"main_test.odin",
-				"#+build !wasi\n#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_f :: proc(t: ^testing.T) {\n\tf(\"\", n = 0)\n}\n",
+				"#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_f :: proc(t: ^testing.T) {\n\tf(\"\", n = 0)\n}\n",
 			},
 		},
 	)
@@ -492,7 +492,7 @@ f{*} :: proc() -> Outer {
 		{
 			{
 				"main_test.odin",
-				"#+build !wasi\n#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_f :: proc(t: ^testing.T) {\n\t_ = f()\n\t// Not checked: testing.expect_value cannot compare `Outer`.\n}\n",
+				"#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_f :: proc(t: ^testing.T) {\n\t_ = f()\n\t// Not checked: testing.expect_value cannot compare `Outer`.\n}\n",
 			},
 		},
 	)
@@ -510,7 +510,7 @@ f{*} :: proc() -> (any, int) {
 		{
 			{
 				"main_test.odin",
-				"#+build !wasi\n#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_f :: proc(t: ^testing.T) {\n\t_, b := f()\n\t// Not checked: testing.expect_value cannot compare `any`.\n\ttesting.expect_value(t, b, 0)\n}\n",
+				"#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_f :: proc(t: ^testing.T) {\n\t_, b := f()\n\t// Not checked: testing.expect_value cannot compare `any`.\n\ttesting.expect_value(t, b, 0)\n}\n",
 			},
 		},
 	)
@@ -533,7 +533,7 @@ f{*} :: proc() -> [dynamic; 4]int {
 		{
 			{
 				"main_test.odin",
-				"#+build !wasi\n#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_f :: proc(t: ^testing.T) {\n\t_ = f()\n\t// Not checked: testing.expect_value cannot compare `[dynamic; 4]int`.\n}\n",
+				"#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_f :: proc(t: ^testing.T) {\n\t_ = f()\n\t// Not checked: testing.expect_value cannot compare `[dynamic; 4]int`.\n}\n",
 			},
 		},
 	)
@@ -555,7 +555,7 @@ f{*} :: proc() -> #soa[4]P {
 		{
 			{
 				"main_test.odin",
-				"#+build !wasi\n#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_f :: proc(t: ^testing.T) {\n\t_ = f()\n\t// Not checked: testing.expect_value cannot compare `#soa[4]P`.\n}\n",
+				"#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_f :: proc(t: ^testing.T) {\n\t_ = f()\n\t// Not checked: testing.expect_value cannot compare `#soa[4]P`.\n}\n",
 			},
 		},
 	)
@@ -580,7 +580,7 @@ f{*} :: proc() -> R {
 		{
 			{
 				"main_test.odin",
-				"#+build !wasi\n#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_f :: proc(t: ^testing.T) {\n\t_ = f()\n\t// Not checked: testing.expect_value cannot compare `R`.\n}\n",
+				"#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_f :: proc(t: ^testing.T) {\n\t_ = f()\n\t// Not checked: testing.expect_value cannot compare `R`.\n}\n",
 			},
 		},
 	)
@@ -601,7 +601,7 @@ f{*} :: proc(n: int, xs: ..int) {
 		{
 			{
 				"main_test.odin",
-				"#+build !wasi\n#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_f :: proc(t: ^testing.T) {\n\tf(0)\n}\n",
+				"#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_f :: proc(t: ^testing.T) {\n\tf(0)\n}\n",
 			},
 		},
 	)
@@ -628,7 +628,7 @@ f{*} :: proc() -> Box(int) {
 		{
 			{
 				"main_test.odin",
-				"#+build !wasi\n#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_f :: proc(t: ^testing.T) {\n\tresult := f()\n\ttesting.expect_value(t, result, Box(int){})\n}\n",
+				"#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_f :: proc(t: ^testing.T) {\n\tresult := f()\n\ttesting.expect_value(t, result, Box(int){})\n}\n",
 			},
 		},
 	)
@@ -647,7 +647,7 @@ generate_test_ignores_raw_string_indentation :: proc(t: ^testing.T) {
 		{
 			{
 				"main_test.odin",
-				"#+build !wasi\n#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_foo :: proc(t: ^testing.T) {\n\tresult := foo(0)\n\ttesting.expect_value(t, result, 0)\n}\n",
+				"#+build !js\n#+build !orca\n#+build !freestanding\npackage test\n\nimport \"core:testing\"\n\n@(test)\ntest_foo :: proc(t: ^testing.T) {\n\tresult := foo(0)\n\ttesting.expect_value(t, result, 0)\n}\n",
 			},
 		},
 	)

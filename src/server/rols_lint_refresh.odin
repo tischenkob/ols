@@ -51,9 +51,7 @@ record_lint_verdict :: proc(ctx: ^LintContext, name: string, used: bool) {
 	}
 	siblings := sibling_values(ctx)
 	if words, indexed := siblings.words.?; indexed {
-		// A copy: ranging over the map element dereferences it, and a missing key has none.
-		holders := words[name]
-		for i in holders do add_used_in(verdicts, siblings.files[i].fullpath)
+		for i in words[name] do add_used_in(verdicts, siblings.files[i].fullpath)
 	} else {
 		for file in siblings.files do if contains_word(file.text, name) do add_used_in(verdicts, file.fullpath)
 	}

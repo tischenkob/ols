@@ -376,8 +376,8 @@ builds_on :: proc(name, text: string, target: parser.Build_Target) -> bool {
 	return facts_build_on(build_facts(name, text), target)
 }
 
-// The operating systems where a package that imports core:testing does not compile (odin dev-2026-09).
-NO_TESTING_OSES :: bit_set[runtime.Odin_OS_Type]{.JS, .WASI, .Orca, .Freestanding}
+// The operating systems where a package that imports core:testing does not compile (odin dev-2026-12).
+NO_TESTING_OSES :: bit_set[runtime.Odin_OS_Type]{.JS, .Orca, .Freestanding}
 
 // The operating systems that odin builds the file called name with tags for, on some architecture.
 tags_oses :: proc(name: string, tags: parser.File_Tags) -> bit_set[runtime.Odin_OS_Type] {

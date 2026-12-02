@@ -13,12 +13,11 @@ import "src:common"
 // run". failure is empty when every package check finished with output that parsed; ran is false when
 // `check` returned before starting any process. The CLI's compile gate resets it before each check.
 // error_files holds, per package check path, the files that its errors name; `check` makes it in its temp
-// memory, and record_check_run keeps it. windows_sdk tells that odin refused a Windows target on another host.
+// memory, and record_check_run keeps it.
 Check_Run :: struct {
 	ran:         bool,
 	failure:     string,
 	error_files: map[string][dynamic]string,
-	windows_sdk: bool,
 }
 
 // The default wall-clock budget of one `check`, shared by all its jobs.
@@ -84,21 +83,16 @@ record_check_run :: proc(path_count: int, processes: []CheckProcess, parsed: int
 		check_run.failure = "`odin check` could not start; is odin on PATH or odin_command set?"
 	} else if parsed < with_output {
 		check_run.failure = "`odin check` printed output that is not its JSON error list"
-		// odin prints a plain message instead of JSON when it refuses the command line, such as a Windows
-		// target on another host, so the failure quotes its first line.
+		// odin prints a plain message instead of JSON when it refuses the command line, such as an unknown
+		// flag in checker_args, so the failure quotes its first line.
 		for p in processes {
 			text := strings.trim_space(string(p.buffer[:]))
 			if p.crashed || text == "" || strings.has_prefix(text, "{") {
 				continue
 			}
 			line, _, _ := strings.partition(text, "\n")
-			// Since odin dev-2026-10, odin asks for -windows-sdk-root to target Windows on another host, and
-			// only `odin build` takes that flag.
-			check_run.windows_sdk = strings.contains(line, "-windows-sdk-root")
-			hint :=
-				"; odin check cannot target Windows on this host, so drop the Windows -target: from checker_args" if check_run.windows_sdk else ""
 			check_run.failure = strings.concatenate(
-				{check_run.failure, ": ", strings.trim_space(line), hint},
+				{check_run.failure, ": ", strings.trim_space(line)},
 				context.temp_allocator,
 			)
 			break

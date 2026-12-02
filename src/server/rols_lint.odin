@@ -943,9 +943,7 @@ used_by_importers :: proc(ctx: ^LintContext, name: string) -> bool {
 		graph := import_graph(ctx.config, ctx.files)
 		files := make([dynamic]Package_File, context.temp_allocator)
 		seen := make(map[string]struct{}, context.temp_allocator)
-		// A copy: ranging over the map element dereferences it, and a missing key has none.
-		importing := graph.importers_of[real]
-		for importer in importing {
+		for importer in graph.importers_of[real] {
 			if importer in seen || graph.canonical[importer] == real do continue
 			seen[importer] = {}
 			if len(ctx.files) == 0 {
@@ -989,9 +987,7 @@ used_as_value_in :: proc(siblings: ^Sibling_Values, name: string) -> bool {
 		words = word_files(siblings.files)
 		siblings.words = words
 	}
-	// A copy: ranging over the map element dereferences it, and a missing key has none.
-	holders := words[name]
-	for i in holders {
+	for i in words[name] {
 		if parse_sibling(siblings, i, name) do return true
 	}
 	return false

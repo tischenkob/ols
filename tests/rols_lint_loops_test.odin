@@ -250,40 +250,36 @@ Kind :: enum {
 
 table: [Kind]map[string][dynamic]int
 
-f :: proc(m: map[string][dynamic]int, sl: map[string][]int, fa: map[string][2]int, xs: [][]int, key: string) {
+f :: proc(m: map[string][dynamic]int, nested: map[int]map[string][]int, deep: map[int][2]map[string][2]int, key: string) {
 	for x in m[key] {
 		_ = x
 	}
 	for x in table[.A][key] {
 		_ = x
 	}
-	for x in fa[key] {
+	for x in nested[1][key] {
 		_ = x
 	}
-	for x in sl[key] {
+	for x in deep[1][0][key] {
 		_ = x
 	}
-	bound := m[key]
-	for x in bound {
-		_ = x
-	}
-	for x in xs[0] {
-		_ = x
-	}
-	for k, v in m {
+	for k, v in nested[1] {
 		_ = k
 		_ = v
+	}
+	for x in deep[1][0] {
+		_ = x
+	}
+	inner := nested[1]
+	for x in inner[key] {
+		_ = x
 	}
 }
 `,
 		config = {enable_lint_loops = true},
 	}
 
-	test.expect_lint_diagnostics(
-		t,
-		&source,
-		{{10, "range-map-lookup"}, {13, "range-map-lookup"}, {16, "range-map-lookup"}},
-	)
+	test.expect_lint_diagnostics(t, &source, {{16, "range-map-lookup"}, {19, "range-map-lookup"}})
 }
 
 @(test)

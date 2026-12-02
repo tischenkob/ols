@@ -590,12 +590,6 @@ check :: proc(
 				_, _ = append(&p.buffer, ..buf[:n])
 			}
 
-			// rols: the signal that killed the child, read before process_wait reaps it
-			signal, exited := child_exit_signal(p.process)
-			if !exited {
-				continue
-			}
-
 			state, err := os.process_wait(p.process, 0)
 			if err != nil {
 				continue
@@ -634,8 +628,8 @@ check :: proc(
 			}
 
 			// rols: a run that a signal killed before it printed anything runs once more
-			if signal != 0 && len(p.buffer) == 0 {
-				log.errorf("`odin check %v` was killed by signal %d before it printed anything", p.paths, signal)
+			if state.signal != 0 && len(p.buffer) == 0 {
+				log.errorf("`odin check %v` was killed by signal %d before it printed anything", p.paths, state.signal)
 				if !p.retry {
 					p.crashed = true
 					append(
