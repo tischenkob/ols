@@ -647,7 +647,16 @@ resolve_generic_function_symbol :: proc(
 		find_and_replace_poly_type(v, &poly_map)
 	}
 
-	if (!is_objc_block && count_required_params > len(call_args)) || count_required_params == 0 || len(call_args) == 0 {
+	// rols: a group call that is still being typed, as `slice.sort_by(xs, )`, binds what its arguments give, so the
+	// modes that list the members can match them
+	lists_members := false
+	if ast_context.overloading {
+		mode := overload_mode(ast_context, call_expr)
+		lists_members = mode == .All || mode == .Member
+	}
+	if (!is_objc_block && !lists_members && count_required_params > len(call_args)) ||
+	   count_required_params == 0 ||
+	   len(call_args) == 0 {
 		return {}, false
 	}
 

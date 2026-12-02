@@ -322,7 +322,7 @@ active_when_block :: proc(
 	return get_when_block_stmt(stmt, consts)
 }
 
-// rols: `#config(NAME, default)` reads the define NAME, then the default.
+// rols: `#config(NAME, default)` reads the define NAME by the type of the default, then the default.
 resolve_config_directive :: proc(
 	when_expr_map: map[string]When_Expr,
 	call: ^ast.Call_Expr,
@@ -333,10 +333,13 @@ resolve_config_directive :: proc(
 ) {
 	directive, is_directive := call.expr.derived.(^ast.Basic_Directive)
 	if !is_directive || directive.name != "config" || len(call.args) != 2 do return {}, false
+	default, ok := resolve_when_expr(when_expr_map, call.args[1])
 	if name, is_ident := call.args[0].derived.(^ast.Ident); is_ident {
 		if value, defined := defines[name.name]; defined {
+			// A string takes the text as it is, and an enum the name of a field, which folds to a string too.
+			if _, is_string := default.(string); ok && is_string do return value, true
 			return resolve_when_ident(when_expr_map, value)
 		}
 	}
-	return resolve_when_expr(when_expr_map, call.args[1])
+	return default, ok
 }

@@ -923,6 +923,12 @@ expand_call_args :: proc(
 			call_arg.has_symbol = true
 			// rols: a constant of a type, like `T :: Tag(0x40)`, is flagged .Variable and keeps the type's symbol type
 			call_arg.is_constant = (symbol.type == .Constant || .Variable in symbol.flags) && !(.Mutable in symbol.flags)
+			// rols: a procedure literal and the name of a declared procedure are constants, a call's procedure is not
+			_, is_call := resolve_expr.derived.(^ast.Call_Expr)
+			_, is_proc_lit := resolve_expr.derived.(^ast.Proc_Lit)
+			if is_proc_lit || symbol.type == .Function && !is_call {
+				call_arg.is_constant = true
+			}
 			if _, ok := symbol.value.(SymbolPolyTypeValue); ok {
 				call_arg.is_poly_type = true
 				append(results, call_arg)
@@ -1311,6 +1317,10 @@ resolve_function_overload :: proc(ast_context: ^AstContext, group: ^ast.Proc_Gro
 		expr := arg_expr
 		// quick fix for evaluating where exprs with the map overloads
 		if where_expr, ok := arg_expr.derived.(^ast.Binary_Expr); ok && where_expr.op.kind == .Where {
+			// rols: a member that the build leaves out
+			if group_member_is_gated_off(where_expr.right, common.config.checker_args) {
+				continue
+			}
 			expr = where_expr.left
 		}
 

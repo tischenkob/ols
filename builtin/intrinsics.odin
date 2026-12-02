@@ -30,6 +30,17 @@ cpu_relax          :: proc() ---
 read_cycle_counter :: proc() -> i64 ---
 read_cycle_counter_frequency :: proc() -> i64 ---
 
+// rols: Odin dev-2026-12
+
+// The address the procedure at `level` returns to. Not allowed on wasm targets.
+return_address :: proc(#const level: u32 = 0) -> rawptr ---
+// The address of the stack frame of the procedure at `level`. A level above 0 is not allowed on wasm targets.
+frame_address  :: proc(#const level: u32 = 0) -> rawptr ---
+// The current value of the stack pointer
+stack_pointer  :: proc() -> rawptr ---
+// The address of the slot holding the current procedure's return address. amd64, i386, and arm64 targets only.
+address_of_return_address :: proc() -> ^rawptr ---
+
 count_ones           :: proc(x: $T) -> T where type_is_integer(T) || type_is_simd_vector(T) ---
 count_zeros          :: proc(x: $T) -> T where type_is_integer(T) || type_is_simd_vector(T) ---
 count_trailing_zeros :: proc(x: $T) -> T where type_is_integer(T) || type_is_simd_vector(T) ---
@@ -228,7 +239,13 @@ type_is_superset_of :: proc($Super, $Sub: typeid) -> bool ---
 
 type_field_index_of :: proc($T: typeid, $name: string) -> uintptr ---
 
-type_fixed_capacity_dynamic_array_len_offset :: proc($T: typeid/[dynamic; $N]$E) -> uintptr ---
+// rols: Odin dev-2026-12
+
+// T is `[dynamic; N]E` or `#soa[dynamic; N]E`
+type_fixed_capacity_dynamic_array_len_offset :: proc($T: typeid) -> uintptr ---
+
+// A pointer to a read-only table of the element size of each field of the #soa type T, in order
+type_soa_field_sizes :: proc($T: typeid) -> ^[N]int ---
 
 // "Contiguous" means that the set of enum constants, when sorted, have a difference of either 0 or 1 between consecutive values.
 // This is the exact opposite of "sparse".
@@ -361,6 +378,13 @@ simd_lanes_reverse :: proc(a: #simd[N]T) -> #simd[N]T ---
 
 simd_lanes_rotate_left  :: proc(a: #simd[N]T, $offset: int) -> #simd[N]T ---
 simd_lanes_rotate_right :: proc(a: #simd[N]T, $offset: int) -> #simd[N]T ---
+
+// rols: Odin dev-2026-12
+
+// the rotates with zeroes shifted in, e.g. shift_left(a, 1) == {a[1], a[2], a[3], 0}
+// offset must not be negative. An offset of N or more gives all zeroes.
+simd_lanes_shift_left  :: proc(a: #simd[N]T, $offset: int) -> #simd[N]T ---
+simd_lanes_shift_right :: proc(a: #simd[N]T, $offset: int) -> #simd[N]T ---
 
 // return {b[0], a[1], b[2], a[3], ...}
 simd_odd_even :: proc(a, b: #simd[N]T) -> #simd[N]T ---
