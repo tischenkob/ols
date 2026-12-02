@@ -81,6 +81,12 @@ expect def "util.odin" "$OLS" query def "$dir/main.odin:6:11"
 expect refs "main.odin:6:11: value := add(1, 2)" "$OLS" query refs "$dir/util.odin:3:1"
 expect refs-json '"uri"' "$OLS" query refs "$dir/util.odin:3:1" --json
 expect hover "add" "$OLS" query hover "$dir/main.odin:6:11"
+# The bundled builtins name types of base:runtime, which resolve in a file that does not import it.
+mkdir "$dir/builtins"
+printf 'package builtins\n\nmain :: proc() {\n\tti := type_info_of(int)\n\t_ = ti.size\n}\n' > "$dir/builtins/b.odin"
+expect hover-type-info-of "ti: ^runtime.Type_Info" "$OLS" query hover "$dir/builtins/b.odin:4:2"
+expect hover-type-info-field "Type_Info.size: int" "$OLS" query hover "$dir/builtins/b.odin:5:9"
+rm -rf "$dir/builtins"
 expect impl 'util.odin:11:1: add_f' "$OLS" query impl "$dir/util.odin:15:1"
 expect callers "main.odin" "$OLS" query callers "$dir/util.odin:3:1"
 expect callers-group '^combine ' "$OLS" query callers "$dir/util.odin:3:1"
@@ -1106,10 +1112,15 @@ import "core:runtime"
 
 main :: proc() {
 	_ = runtime.Allocator{}
+	#partial switch info in type_info_of(int).variant {
+	case runtime.Type_Info_Integer:
+		_ = info.signed
+	}
 }
 ODIN
 expect modernize-migration "^modernize: .* written" "$OLS" query --root "$dir/mig" modernize --rule migration --apply
 grep -q '^import "base:runtime"' "$dir/mig/m.odin" || { echo "FAIL modernize-migration"; cat "$dir/mig/m.odin"; exit 1; }
+grep -q 'case ^runtime.Type_Info_Integer:' "$dir/mig/m.odin" || { echo "FAIL modernize-type-info"; cat "$dir/mig/m.odin"; exit 1; }
 odin check "$dir/mig"
 echo "ok modernize-migration check"
 mkdir "$dir/rec"

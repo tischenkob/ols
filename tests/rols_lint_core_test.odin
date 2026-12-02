@@ -31,6 +31,17 @@ round :: proc(x: f64) -> f64 { return 0 }
 `,
 	},
 	{
+		pkg = "slice",
+		source = `package slice
+sort_by :: proc{sort_by_runtime, sort_by_constant where ODIN_OPTIMIZATION_MODE >= .Speed}
+sort_by_runtime :: proc(data: $T/[]$E, less: proc(i, j: E) -> bool) {}
+sort_by_constant :: proc(data: $T/[]$E, $less: proc(i, j: E) -> bool) {}
+stable_sort_by :: sort_by
+cold_sort_by :: proc(data: $T/[]$E, less: proc(i, j: E) -> bool) {}
+is_sorted_by :: proc(data: $T/[]$E, less: proc(i, j: E) -> bool) -> bool { return true }
+`,
+	},
+	{
 		pkg = "text/regex",
 		source = `package regex
 Regular_Expression :: struct {}
@@ -296,4 +307,39 @@ main :: proc() {
 	}
 
 	expect_fix_twice(t, cases, {enable_lint_core_misuse = true}, packages)
+}
+
+// `less(x, x)` must be false, which `<=` between the same expression of both parameters breaks.
+@(test)
+lint_sort_comparator :: proc(t: ^testing.T) {
+	src := source(
+		`package test
+
+import "slice"
+
+Item :: struct {
+	key, rank: int,
+}
+
+main :: proc() {
+	xs: []int
+	items: []Item
+	slice.sort_by(xs, proc(i, j: int) -> bool {return i <= j})
+	slice.cold_sort_by(items, proc(a, b: Item) -> bool {
+		return (a.key >= b.key)
+	})
+	slice.stable_sort_by(items, less = proc(a, b: Item) -> bool {return b.rank <= a.rank})
+	slice.sort_by(xs, proc(i, j: int) -> bool {return i < j})
+	slice.sort_by(xs, proc(i, j: int) -> bool {return i + 1 <= j})
+	slice.sort_by(items, proc(a, b: Item) -> bool {return a.key <= b.rank})
+	slice.sort_by(items, proc(a, b: Item) -> bool {
+		if a.key != b.key do return a.key < b.key
+		return a.rank <= b.rank
+	})
+	_ = slice.is_sorted_by(xs, proc(i, j: int) -> bool {return i <= j})
+}
+`,
+	)
+
+	test.expect_lint_diagnostics(t, &src, {{11, "sort-comparator"}, {13, "sort-comparator"}, {15, "sort-comparator"}})
 }

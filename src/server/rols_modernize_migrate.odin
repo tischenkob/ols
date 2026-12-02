@@ -23,6 +23,7 @@ migration_rules := [?]Modernize_Rule {
 	{"strconv-itoa", "migration", true},
 	{"strconv-ftoa", "migration", true},
 	{"feature-tags", "migration", true},
+	{"type-info-pointer", "migration", true},
 	// The compiler ignores `//+build` and `//+private` comments, so the file is built everywhere and
 	// its declarations are public. The `#+` tag brings the filter back, which changes the build.
 	{"file-tags", "review", false},
@@ -69,6 +70,7 @@ migration_fixes :: proc(document: ^Document, selected: map[string]struct{}) -> [
 	strconv_fixes(&m)
 	feature_tags(&m)
 	file_tags(&m)
+	if "type-info-pointer" in selected do append(&m.out, ..type_info_pointer_fixes(document))
 	return m.out[:]
 }
 

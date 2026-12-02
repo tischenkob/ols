@@ -1,5 +1,8 @@
 package ols_builtin
 
+// rols: the types below name this package, and a name resolves through the imports of its own file
+import "base:runtime"
+
 // Procedures
 
 

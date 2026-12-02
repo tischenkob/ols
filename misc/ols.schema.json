@@ -712,7 +712,7 @@
 		},
 		"enable_lint_core_misuse": {
 			"type": "boolean",
-			"description": "Report misuses of core procedures: time.sleep with a bare integer, strings.replace with n = 0 or -1, a math rounding procedure on a converted integer, and an invalid regex pattern literal.",
+			"description": "Report misuses of core procedures: time.sleep with a bare integer, strings.replace with n = 0 or -1, a math rounding procedure on a converted integer, an invalid regex pattern literal, and a slice sort comparator that returns <= or >=.",
 			"default": true
 		},
 		"enable_lint_integer_range": {

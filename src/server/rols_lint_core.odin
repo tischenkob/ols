@@ -28,6 +28,8 @@ lint_core_misuse :: proc(ctx: ^LintContext, node: ^ast.Node, diags: ^[dynamic]Di
 		ceil_integer(ctx, call, diags)
 	case strings.has_suffix(pkg, "/text/regex") && (name == "create" || name == "create_by_user"):
 		regex_syntax(ctx, call, diags)
+	case strings.has_suffix(pkg, "/slice") && strings.contains(name, "sort_by") && !strings.contains(name, "cmp"):
+		sort_comparator(ctx, call, diags)
 	}
 }
 
@@ -201,4 +203,43 @@ regex_syntax :: proc(ctx: ^LintContext, call: ^ast.Call_Expr, diags: ^[dynamic]D
 			message = fmt.tprintf("invalid regular expression: %v", err),
 		},
 	)
+}
+
+// The sorts of Odin dev-2026-12 need `less(x, x)` to be false and give no particular order otherwise. Only a literal
+// that returns one `<=` or `>=` between the same expression of both parameters is judged, as `less(x, x)` is true there.
+@(private = "file")
+sort_comparator :: proc(ctx: ^LintContext, call: ^ast.Call_Expr, diags: ^[dynamic]Diagnostic) {
+	for arg in call.args {
+		value := arg
+		if named, is_named := arg.derived.(^ast.Field_Value); is_named do value = named.value
+		lit, is_lit := value.derived.(^ast.Proc_Lit)
+		if !is_lit || lit.body == nil || lit.type == nil || lit.type.params == nil do continue
+		params := make([dynamic]string, 0, 2, context.temp_allocator)
+		for field in lit.type.params.list {
+			for name in field.names do if ident, is_ident := name.derived.(^ast.Ident); is_ident do append(&params, ident.name)
+		}
+		body, is_block := lit.body.derived.(^ast.Block_Stmt)
+		if len(params) != 2 || !is_block || len(body.stmts) != 1 do continue
+		result, is_return := body.stmts[0].derived.(^ast.Return_Stmt)
+		if !is_return || len(result.results) != 1 do continue
+		compare, is_binary := unparen(result.results[0]).derived.(^ast.Binary_Expr)
+		if !is_binary || (compare.op.kind != .Lt_Eq && compare.op.kind != .Gt_Eq) do continue
+		left, right := node_text(ctx.src, compare.left), node_text(ctx.src, compare.right)
+		if left == right || replace_word(left, params[0], params[1]) != replace_word(right, params[0], params[1]) do continue
+
+		strict := "<" if compare.op.kind == .Lt_Eq else ">"
+		append(
+			diags,
+			Diagnostic {
+				range = common.get_token_range(compare, ctx.src),
+				severity = .Warning,
+				code = "sort-comparator",
+				message = fmt.tprintf(
+					"a sort comparator must be false for equal values, use '%s' instead of '%s'",
+					strict,
+					compare.op.text,
+				),
+			},
+		)
+	}
 }
