@@ -248,7 +248,7 @@ diff <(git show upstream/master:misc/ols.schema.json | grep -o '"enable_[a-z_]*"
 - `enable_code_action_type_switch`
 - `enable_code_action_unwrap`
 
-### `enable_lint_*` (32)
+### `enable_lint_*` (33)
 
 - `enable_lint_allocator`
 - `enable_lint_bool_logic`
@@ -273,6 +273,7 @@ diff <(git show upstream/master:misc/ols.schema.json | grep -o '"enable_[a-z_]*"
 - `enable_lint_self_assignment`
 - `enable_lint_simplify`
 - `enable_lint_struct_literal`
+- `enable_lint_suppression`
 - `enable_lint_switch`
 - `enable_lint_sync`
 - `enable_lint_test_attribute`

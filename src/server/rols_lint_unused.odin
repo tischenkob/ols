@@ -188,6 +188,12 @@ unused_declarations :: proc(
 		)
 	}
 
+	// The ASTs and their comments live only until the return.
+	for &document in documents {
+		diags := (&diagnostics[document.uri.uri]) or_continue
+		resize(diags, len(filter_suppressed(&document.ast, diags[:], config)))
+	}
+
 	return diagnostics, true
 }
 

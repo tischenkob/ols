@@ -416,7 +416,7 @@ keep_comments :: proc(document: ^Document, fixes: []Lint_Fix) -> []Lint_Fix {
 lint_document :: proc(document: ^Document, config: ^common.Config, files: []Package_File = {}) -> []Diagnostic {
 	w := walk_lints(document, config, files)
 	if parser.parse_file_tags(document.ast, context.temp_allocator).ignore {
-		return w.diags[:]
+		return filter_suppressed(&document.ast, w.diags[:], config)
 	}
 	if config.enable_lint_simplify {
 		for s in simplifications(document) {
@@ -452,7 +452,7 @@ lint_document :: proc(document: ^Document, config: ^common.Config, files: []Pack
 			)
 		}
 	}
-	return w.diags[:]
+	return filter_suppressed(&document.ast, w.diags[:], config)
 }
 
 run_lints :: proc(document: ^Document, config: ^common.Config) {

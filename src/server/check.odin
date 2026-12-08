@@ -315,6 +315,8 @@ check_unused_imports :: proc(document: ^Document, config: ^common.Config, semant
 
 	remove_diagnostics(.Unused, uri.uri)
 	for imp in unused_imports {
+		// rols: an `// ols:ignore Unused` comment drops the import's diagnostic
+		if unused_import_suppressed(document, imp, config) do continue
 		add_diagnostics(
 			.Unused,
 			uri.uri,
