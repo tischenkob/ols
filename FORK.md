@@ -93,7 +93,7 @@ Rewritten procs:
 - `src/server/file_resolve.odin`: heap-allocated symbols in upstream's resolve cache arena so the map can hold pointers.
 - `src/server/references.odin`: reference search callable without a cursor, and the shared file list the code lens uses.
 - `src/server/action_invert_if_statements.odin`: takes an `ActionContext`, offers the early-exit variant, keeps labels, do-bodies and indentation.
-- `src/testing/testing.odin`: selection sources, a shared document fixture, a checker stand-in serialized by `seed_mutex` for the parallel runner, and the `expect_*` assertions for the fork features. `apply_action` and `expect_action` also call `reach_sweep` (`src/testing/rols_action_reach.odin`), which does nothing unless the tests are built with `-define:ROLS_REACH_SWEEP=true`.
+- `src/testing/testing.odin`: selection sources, a shared document fixture, a checker stand-in serialized by `seed_mutex` for the parallel runner, and the `expect_*` assertions for the fork features. `expect_lint_diagnostics` fails on a lint code that `lint_rule` does not find in the registry. `apply_action` and `expect_action` also call `reach_sweep` (`src/testing/rols_action_reach.odin`), which does nothing unless the tests are built with `-define:ROLS_REACH_SWEEP=true`.
 
 Small fixes:
 
@@ -282,6 +282,8 @@ diff <(git show upstream/master:misc/ols.schema.json | grep -o '"enable_[a-z_]*"
 - `enable_lint_unused_parameter`
 - `enable_lint_unused_variable`
 - `enable_lint_use_stdlib`
+
+`src/server/rols_lint_rules.odin` lists every lint code with its family, config key, severity, fixability, summary and example. Its families are these keys without `enable_lint_`, plus `unused_imports` for the `Unused` code of `enable_unused_imports_reporting`. A new lint code needs a row there.
 
 ### `enable_checker_*` (7)
 

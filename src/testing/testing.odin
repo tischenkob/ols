@@ -1421,6 +1421,12 @@ expect_lint_diagnostics :: proc(t: ^testing.T, src: ^Source, expected: []LintExp
 	// rols: the files of the test package and of every package of src stand in for the disk
 	diagnostics := server.lint_document(src.document, &src.config, source_files(src))
 
+	// rols: every code a lint emits needs a row in the rule registry
+	for d in diagnostics {
+		_, ok := server.lint_rule(d.code)
+		testing.expectf(t, ok, "unregistered lint code %q", d.code)
+	}
+
 	testing.expectf(
 		t,
 		len(expected) == len(diagnostics),
