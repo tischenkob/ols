@@ -16,6 +16,8 @@
 *node_modules
 /ols
 /odinfmt
+# rols: the odinlint binary
+/odinlint
 tests/tests
 ols.json
 .vscode/

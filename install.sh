@@ -31,6 +31,19 @@ install -m 755 "$tmp" "$BIN/odinfmt"
 rm -f "$tmp"
 echo "installed odinfmt to $BIN/odinfmt"
 
+# odinlint reads the same builtins as ols, so it gets the same wrapper.
+tmp="$(mktemp)"
+odin build tools/odinlint/main.odin -file -collection:src=src -out:"$tmp" -microarch:native -no-bounds-check -o:speed -define:VERSION="$VERSION"
+install -m 755 "$tmp" "$BIN/odinlint-bin"
+rm -f "$tmp"
+cat > "$BIN/odinlint" <<WRAP
+#!/bin/sh
+export OLS_BUILTIN_FOLDER="\$HOME/.local/share/ols/builtin"
+exec "\$HOME/.local/bin/odinlint-bin" "\$@"
+WRAP
+chmod 755 "$BIN/odinlint"
+echo "installed odinlint to $BIN/odinlint"
+
 # Claude Code loads the plugin from its cache; a new version there needs a bump in plugin.json.
 PLUGIN="$HOME/.claude/local-plugins/odin-lsp"
 if [ -d "$(dirname "$PLUGIN")" ]; then

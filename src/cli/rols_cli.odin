@@ -671,8 +671,24 @@ all_packages :: proc(targets: []string) -> bool {
 // Checks the package directories (or files) targets, prints the diagnostics and returns 1 when one has the
 // error severity, or when odin did not run to its JSON.
 check :: proc(targets: []string) -> int {
-	if !all_packages(targets) {
+	entries, ran := collect_check(targets)
+	if !ran {
 		return 1
+	}
+	print_entries(entries)
+	for entry in entries {
+		if entry.diagnostic.severity == .Error {
+			return 1
+		}
+	}
+	return 0
+}
+
+// The odin check diagnostics and the lints of targets, in temp memory. ran is false when a directory holds no
+// package, odin did not run to its JSON or a file could not be read; stderr names the cause.
+collect_check :: proc(targets: []string) -> (entries: []Entry, ran: bool) {
+	if !all_packages(targets) {
+		return
 	}
 	// resolve_check_paths checks the directory of each path, and a trailing slash keeps DIR itself.
 	check_paths := make([]string, len(targets), context.temp_allocator)
@@ -691,31 +707,25 @@ check :: proc(targets: []string) -> int {
 	// No package to check (checker_skip_packages) is not a failure; a check that did not run to JSON is.
 	if server.check_run.failure != "" {
 		fmt.eprintfln("error: %s", server.check_run.failure)
-		return 1
+		return
 	}
 
-	entries := make([dynamic]Entry, context.temp_allocator)
+	found := make([dynamic]Entry, context.temp_allocator)
 	for uri, diagnostics in server.get_merged_diagnostics() {
 		for diagnostic in diagnostics {
-			append(&entries, Entry{uri, diagnostic})
+			append(&found, Entry{uri, diagnostic})
 		}
 	}
 	for target in targets {
 		if os.is_directory(target) {
 			lints, ok := collect_lints(target)
 			if !ok {
-				return 1
+				return
 			}
-			append(&entries, ..lints)
+			append(&found, ..lints)
 		}
 	}
-	print_entries(entries[:])
-	for entry in entries {
-		if entry.diagnostic.severity == .Error {
-			return 1
-		}
-	}
-	return 0
+	return found[:], true
 }
 
 // Lists the @(test) procedures of the package directories or files targets.
@@ -831,13 +841,33 @@ Call :: struct {
 // it that check walks. fail_on lists diagnostic codes, comma separated; any of them in the output makes the exit
 // code 1.
 lint :: proc(targets: []string, fail_on: string, root: string) -> int {
+	entries, ok := collect_lint(targets, root)
+	if !ok {
+		return 1
+	}
+	print_entries(entries, sorted = true)
+	if fail_on == "" {
+		return 0
+	}
+	codes := strings.split(fail_on, ",", context.temp_allocator)
+	for entry in entries {
+		if slice.contains(codes, entry.diagnostic.code) {
+			return 1
+		}
+	}
+	return 0
+}
+
+// The lints of targets on the heap, sorted by file and line within each target. ok is false when a directory
+// holds no package or a file could not be read; stderr names the cause.
+collect_lint :: proc(targets: []string, root: string) -> (entries: []Entry, ok: bool) {
 	// Temp memory is freed after each package, so whatever outlives one lives on the heap.
 	targets := slice.clone(targets)
 	for &target in targets {
 		target = strings.clone(target)
 	}
 	root := strings.clone(root)
-	entries := make([dynamic]Entry)
+	found := make([dynamic]Entry)
 	for target in targets {
 		packages := []string{target}
 		if os.is_directory(target) {
@@ -850,32 +880,22 @@ lint :: proc(targets: []string, fail_on: string, root: string) -> int {
 			)
 			if len(packages) == 0 {
 				fmt.eprintfln("error: no package in %s", target)
-				return 1
+				return
 			}
 		}
-		first := len(entries)
+		first := len(found)
 		for dir in packages {
-			lints, ok := collect_lints(dir, context.allocator, note_unparsed = true)
+			lints, linted := collect_lints(dir, context.allocator, note_unparsed = true)
 			server.clear_index_cache()
 			free_all(context.temp_allocator)
-			if !ok {
-				return 1
+			if !linted {
+				return
 			}
-			append(&entries, ..lints)
+			append(&found, ..lints)
 		}
-		sort_entries(entries[first:])
+		sort_entries(found[first:])
 	}
-	print_entries(entries[:], sorted = true)
-	if fail_on == "" {
-		return 0
-	}
-	codes := strings.split(fail_on, ",", context.temp_allocator)
-	for entry in entries {
-		if slice.contains(codes, entry.diagnostic.code) {
-			return 1
-		}
-	}
-	return 0
+	return found[:], true
 }
 
 // The uris collect_lints linted, so a later target skips them.

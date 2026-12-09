@@ -12,7 +12,9 @@
 
 ## Fork-only non-Odin files
 
-- `install.sh`
+- `install.sh`: also builds `odinlint` into `~/.local/bin/odinlint-bin` behind an `odinlint` wrapper that sets `OLS_BUILTIN_FOLDER`
+- `odinlint.sh`: builds `./odinlint`, with a `debug` variant
+- `tools/odinlint_smoke.sh`: every `odinlint` command, flag and exit code against temp packages
 - `docs/corpus-validation.md`: the corpus sweep, its failing tests, follow-ups and rerun steps
 - `docs/corpus/`: the sweep reports, the triage list with one reduced repro per case, and the triage runners
 - `tools/cli_smoke.sh`
@@ -26,6 +28,7 @@
 - `.claude/skills/rebase/SKILL.md`
 
 Whole fork-only package: `src/cli`.
+The `odinlint` binary (`tools/odinlint/main.odin`, fork-only, beside upstream's `tools/odinfmt/main.odin`) calls `odinlint_main` in `src/cli/rols_odinlint.odin`. Its `check` and `lint` run `collect_check` and `collect_lint` in `src/cli/rols_cli.odin`, the collection halves of `ols query check` and `lint`, then filter the entries by the registry of `src/server/rols_lint_rules.odin` for `--select`, `--ignore` and `--error`. A code outside the registry is a compiler diagnostic and stays. Its `fix` runs `modernize` in `src/cli/rols_modernize.odin`. `tools/odinlint_smoke.sh` covers it.
 Its `ols query rename-package` command runs the engine in `src/server/rols_rename_package.odin` and writes through `run_edit`, whose transaction renames the directory after the files are written; `tools/cli_smoke.sh` covers it.
 Its `ols query attr` commands (`src/cli/rols_attr.odin`) run the engine in `src/server/rols_attr_edit.odin`, which edits the attributes where the source writes them, and write through `run_edit`; `tools/cli_smoke.sh` covers them.
 Its `ols query modernize` command (`src/cli/rols_modernize.odin`) runs the engine in `src/server/rols_modernize.odin` and writes through `run_edit` in `src/cli/rols_apply.odin`; `tools/cli_smoke.sh` covers it.
@@ -85,6 +88,7 @@ CLI:
 CI:
 
 - `ci.sh`: self-lint gate, `ols query lint src/server --fail-on …`, after the build.
+- `.gitignore`: the `odinlint` binary.
 
 Rewritten procs:
 
@@ -345,6 +349,7 @@ Confirm with `git diff upstream/master..HEAD -- src/server/requests.odin | grep 
 
 - `## Features`: the import rename and package rename notes under Rename
 - `## Command line queries`, including the refactor dry run, `--apply` transaction with directory renames, the packages and build targets the compile gate checks (`checker_targets`), `--no-check`, exit codes, symbol path targets, the rename refusals, `rename-package` and `attr`
+- `## odinlint`, and the `./odinlint.sh` line of the Installation block
 - `### Claude Code`
 
 The fork's option bullets in README are the config keys listed above.

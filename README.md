@@ -12,6 +12,7 @@ Note: This project is made to be up to date with the master branch of Odin.
 	-   [Configuration](#Configuration)
 -   [Features](#features)
 -   [Command line queries](#command-line-queries)
+-   [odinlint](#odinlint)
 -   [Clients](#clients)
 	-   [Vs Code](#vs-code)
 	-   [Sublime](#sublime)
@@ -36,6 +37,8 @@ cd ols
 ./build.sh
 # To install the odinfmt formatter
 ./odinfmt.sh
+# To build the odinlint linter
+./odinlint.sh
 ```
 
 In order for `ols` to find symbols for builtin types and procedures, the `builtin` folder in the repo needs to be located next to the `ols` binary. Alternatively you can specify the path to this folder using the `OLS_BUILTIN_FOLDER` environment variable.
@@ -500,6 +503,52 @@ Without `--apply`, `rename`, `reorder-params`, `move`, `rename-package` and `att
 When every package to check is missing or listed in `checker_skip_packages`, a `warning:` line on stderr (a `reasons` entry in JSON) says so and the edit is written without a check. When the check before the write already reports errors in a directory, a `warning:` line names it: a parse error stops `odin check` there, and so does a `-max-error-count` in `checker_args`, so the check cannot see new errors that hide behind them. `--no-check` skips both checks. With `--json` these commands print one object, `{"status", "edit", "summary", "reasons"}`, where `status` is `applied`, `dry_run`, `refused`, `noop` or `check_failed` and `edit` is the LSP `WorkspaceEdit`. In text mode each refusal cause is an `error: …` line on stderr.
 
 Exit codes of the refactor commands: `0` applied or previewed, `1` refused with nothing written, `2` usage error, `3` nothing to change, `4` rolled back after `odin check` reported new errors. When a rollback cannot restore a file or rename a directory back, the command exits `1` with status `refused`, and each file that remains modified or directory that remains renamed gets its own `error:` line. Read-only queries keep their own codes. Every command exits `2` with the usage text when it gets more positional arguments than it takes: `check`, `lint`, `tests` and `modernize` take several paths, `test` takes several names after `DIR`, and every other command takes the arguments it lists.
+
+## odinlint
+
+`odinlint` runs the rols lints from the command line, for CI and scripts. `./odinlint.sh` builds `./odinlint`, and `./install.sh` installs it with a wrapper that sets `OLS_BUILTIN_FOLDER`, as for `ols`. Like `ols`, the binary needs the `builtin` folder beside it or `OLS_BUILTIN_FOLDER` set. It reads the same `ols.json` as the editor, from the nearest directory with one above the first path, so the `enable_lint_*` keys, collections, `checker_args` and the workspace filter give the same findings in both.
+
+```
+odinlint check [DIR...]          odin check errors plus lints
+odinlint lint  FILE|DIR...       lints only, works on code that does not compile
+odinlint fix   [PATH...] [--rule ID,...] [--diff] [--dry-run] [--list] [--no-check]
+odinlint --list-rules            code, family, default severity, fixable, one-line summary
+odinlint --explain CODE          description, example, config key
+odinlint version                 prints `odinlint version VERSION`
+Common to check and lint: --root DIR  --select X,...  --ignore X,...  --error X,...
+                          --format text|json  --exit-zero
+--help / -h prints usage on stdout, exit 0.
+```
+
+- `check` resolves its packages as `ols query check` does: without `DIR`, the package in the cwd, else every package below a root that an `ols.json` or `--root` defines. It prints the same lines.
+- `lint` prints the same lines as `ols query lint`. A `DIR` covers every package directory below it.
+- `fix` applies the modernize rules of `ols query modernize`, or the rules and families `--rule` names. It writes every file or none, after `odin check` on each touched package; `--no-check` skips that check. `--diff` prints a unified diff instead, `--dry-run` prints `FILE:LINE:COL: [rule] title` per fix, and `--list` lists the rules.
+- `--format text` prints `FILE:LINE:COL: severity: message [code]`; `--format json` prints the LSP objects as `[{uri, diagnostic}]`.
+
+Rule selection names `X` as a lint code (`range-map-lookup`), a family (the suffix of an `enable_lint_*` key, such as `naming`) or `all`. `--list-rules` prints every code with its family.
+
+- `--select X,...` keeps only the named findings.
+- `--ignore X,...` drops the named findings.
+- `--error X,...` raises the named findings to error severity.
+- Compiler diagnostics from `check` have no lint code. `--select` and `--ignore` never drop them.
+- An unknown `X` exits 2 with `error: unknown rule X`.
+
+Exit codes of `check` and `lint`:
+
+- `0`: nothing reported.
+- `1`: any finding. With `--exit-zero`, only an error-severity finding: a compiler error or an `--error` code.
+- `2`: usage error, unknown rule, or the tool could not run: `odin` did not start, timed out or printed no JSON, a path could not be read, or a directory holds no package.
+
+`fix` keeps the refactor exit codes: `0` fixed or previewed, `1` refused, `2` usage, `3` nothing to change, `4` rolled back after `odin check` reported new errors.
+
+`// ols:ignore CODE` silences one finding in `odinlint` as in the editor; see `enable_lint_suppression` under Configuration.
+
+In CI, fail on any finding, or only on the codes that matter:
+
+```bash
+odinlint check
+odinlint lint . --exit-zero --error range-map-lookup,self-assignment
+```
 
 ## Clients
 
