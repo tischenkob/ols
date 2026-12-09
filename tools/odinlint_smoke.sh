@@ -84,6 +84,20 @@ main :: proc() {
 	}
 }
 ODIN
+# A comma in the directory name tests the escaping of the file property of the GitHub output.
+mkdir "$dir/c,i"
+cat > "$dir/c,i/ci.odin" <<'ODIN'
+package ci
+
+import "core:fmt"
+
+main :: proc() {
+	y := 1
+	y = y
+	fmt.printf("%d, %d\n", 1)
+	fmt.printn("a")
+}
+ODIN
 
 # The command must exit with want, and its stdout and stderr together must match pattern.
 expect() {
@@ -176,6 +190,53 @@ expect 0 check-cwd "^$" sh -c "cd \"$dir/clean\" && \"$ODINLINT\" check"
 expect 2 check-no-package "^error: no package in .*none$" "$ODINLINT" check "$dir/none"
 # odin is not on this PATH, so check cannot run.
 expect 2 check-without-odin "^error: \`odin check\` could not start" env PATH=/nonexistent "$ODINLINT" check "$dir/clean"
+
+# SARIF: one warning, one --error-promoted lint and compiler errors, whose rule ids the driver lists, at relative paths.
+got=0
+"$ODINLINT" check "$dir/c,i" --format sarif --error self-assignment > "$dir/out.sarif" || got=$?
+python3 - "$dir/out.sarif" <<'PY' && [[ $got -eq 1 ]] || { echo "FAIL sarif: exit $got" >&2; cat "$dir/out.sarif" >&2; exit 1; }
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["version"] == "2.1.0" and d["$schema"].endswith("sarif-2.1.0.json")
+run = d["runs"][0]
+driver = run["tool"]["driver"]
+assert driver["name"] == "odinlint" and driver["version"] and driver["informationUri"]
+ids = {rule["id"] for rule in driver["rules"]}
+for rule in driver["rules"]:
+    assert rule["shortDescription"]["text"] and rule["fullDescription"]["text"] and rule["help"]["text"]
+    assert rule["defaultConfiguration"]["level"] in ("error", "warning", "note") and rule["properties"]["family"]
+root = run["originalUriBaseIds"]["SRCROOT"]["uri"]
+assert root.startswith("file:///") and root.endswith("/")
+found = set()
+for result in run["results"]:
+    assert result["ruleId"] in ids and result["message"]["text"]
+    location = result["locations"][0]["physicalLocation"]
+    assert location["artifactLocation"] == {"uri": "c,i/ci.odin", "uriBaseId": "SRCROOT"}
+    region = location["region"]
+    assert all(region[k] >= 1 for k in ("startLine", "startColumn", "endLine", "endColumn"))
+    found.add((result["ruleId"], result["level"], region["startLine"], region["startColumn"]))
+assert {("self-assignment", "error", 7, 2), ("printf-arity", "warning", 8, 13), ("odin-check", "error", 9, 2)} <= found, found
+PY
+echo "ok sarif"
+# lint frees temp memory after each package, so the root must outlive several of them.
+"$ODINLINT" lint "$dir/lint" "$dir/clean" "$dir/ignore" --format sarif > "$dir/out.sarif" || true
+python3 - "$dir/out.sarif" "$dir" <<'PY' || { echo "FAIL sarif-root" >&2; cat "$dir/out.sarif" >&2; exit 1; }
+import json, os, sys
+run = json.load(open(sys.argv[1]))["runs"][0]
+assert run["originalUriBaseIds"]["SRCROOT"]["uri"] == "file://" + os.path.realpath(sys.argv[2]) + "/"
+uris = {r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] for r in run["results"]}
+assert uris == {"lint/a.odin", "ignore/i.odin"}, uris
+PY
+echo "ok sarif-root"
+expect_json 1 lint-sarif "$ODINLINT" lint "$dir/lint" --format sarif
+expect 1 github-warning "^::warning file=c%2Ci/ci.odin,line=8,col=13,endLine=8,endColumn=23,title=printf-arity::format needs 2 arguments, call has 1$" "$ODINLINT" check "$dir/c,i" --format github --error self-assignment
+expect 1 github-error "^::error file=c%2Ci/ci.odin,line=7,col=2,endLine=7,endColumn=7,title=self-assignment::y is assigned to itself$" "$ODINLINT" check "$dir/c,i" --format github --error self-assignment
+expect 1 github-newline "^::error file=c%2Ci/ci.odin,line=9,.*title=odin-check::'printn' is not declared by 'fmt'%0A	Suggestion" "$ODINLINT" check "$dir/c,i" --format github
+# The escaped newline keeps every annotation on one line.
+expect_not 1 github-one-line-each "^[^:]" "$ODINLINT" check "$dir/c,i" --format github
+expect 2 list-rules-sarif "^usage: odinlint" "$ODINLINT" --list-rules --format sarif
+expect 2 explain-github "^usage: odinlint" "$ODINLINT" --explain range-map-lookup --format github
+expect 2 fix-sarif "^usage: odinlint" "$ODINLINT" fix "$dir/mod" --format sarif
 
 expect 0 fix-list "^use-stdlib/contains	idiom	default" "$ODINLINT" fix --list
 expect 0 fix-dry-run "m.odin:6:2: \[use-stdlib/contains\] Replace with slice.contains" "$ODINLINT" fix "$dir/mod" --dry-run

@@ -516,7 +516,7 @@ odinlint --list-rules            code, family, default severity, fixable, one-li
 odinlint --explain CODE          description, example, config key
 odinlint version                 prints `odinlint version VERSION`
 Common to check and lint: --root DIR  --select X,...  --ignore X,...  --error X,...
-                          --format text|json  --exit-zero
+                          --format text|json|sarif|github  --exit-zero
 --help / -h prints usage on stdout, exit 0.
 ```
 
@@ -524,6 +524,10 @@ Common to check and lint: --root DIR  --select X,...  --ignore X,...  --error X,
 - `lint` prints the same lines as `ols query lint`. A `DIR` covers every package directory below it.
 - `fix` applies the modernize rules of `ols query modernize`, or the rules and families `--rule` names. It writes every file or none, after `odin check` on each touched package; `--no-check` skips that check. `--diff` prints a unified diff instead, `--dry-run` prints `FILE:LINE:COL: [rule] title` per fix, and `--list` lists the rules.
 - `--format text` prints `FILE:LINE:COL: severity: message [code]`; `--format json` prints the LSP objects as `[{uri, diagnostic}]`.
+- `--format sarif` prints one SARIF 2.1.0 log for code scanning. Its rules are every lint code plus `odin-check`, the rule id of a compiler diagnostic. Result paths are relative to the root, under the base id `SRCROOT`; a file outside the root keeps an absolute `file://` uri. Error is level `error`, Warning is `warning`, Information and Hint are `note`.
+- `--format github` prints one GitHub Actions workflow command per finding, `::error file=PATH,line=L,col=C,endLine=EL,endColumn=EC,title=CODE::MESSAGE`, with `warning` for Warning and `notice` for Information and Hint. PATH is relative to the root, and the title of a compiler diagnostic is `odin-check`. The message escapes `%`, CR and LF; the properties also escape `:` and `,`.
+- Columns in every format are 1-based byte columns, not UTF-16 or code-point columns.
+- `--list-rules`, `--explain` and `fix` accept only `text` and `json`.
 
 Rule selection names `X` as a lint code (`range-map-lookup`), a family (the suffix of an `enable_lint_*` key, such as `naming`) or `all`. `--list-rules` prints every code with its family.
 
@@ -548,6 +552,24 @@ In CI, fail on any finding, or only on the codes that matter:
 ```bash
 odinlint check
 odinlint lint . --exit-zero --error range-map-lookup,self-assignment
+```
+
+In GitHub Actions, annotate the pull request inline, with the repository root as the `odinlint` root:
+
+```yaml
+- name: odinlint
+  run: odinlint check --format github
+```
+
+Or upload SARIF to code scanning. `--exit-zero` lets the upload step run after a finding:
+
+```yaml
+- name: odinlint
+  run: odinlint check --format sarif --exit-zero > odinlint.sarif
+- uses: github/codeql-action/upload-sarif@v3
+  with:
+    sarif_file: odinlint.sarif
+    category: odinlint
 ```
 
 ## Clients

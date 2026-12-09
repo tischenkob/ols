@@ -26,7 +26,8 @@ Options of check and lint:
   --select X,...       report only the named findings
   --ignore X,...       drop the named findings
   --error X,...        raise the named findings to error severity
-  --format text|json   text prints FILE:LINE:COL: severity: message [code]; json prints the LSP objects
+  --format FORMAT      text prints FILE:LINE:COL: severity: message [code]; json prints the LSP objects;
+                       sarif prints a SARIF 2.1.0 log; github prints GitHub Actions annotations
   --exit-zero          exit 1 only on an error-severity finding
   --help, -h           print this text
 X is a lint code, a family (the suffix of an enable_lint_* key in ols.json, such as naming) or all.
@@ -102,9 +103,11 @@ odinlint_main :: proc(args: []string, version: string) -> int {
 		}
 	}
 
-	if format != "text" && format != "json" {
+	if format != "text" && format != "json" && format != "sarif" && format != "github" {
 		return odinlint_usage()
 	}
+	// Only check and lint print sarif and github.
+	ci_format := format == "sarif" || format == "github"
 	json_output = format == "json"
 
 	for names in ([][]string{select_names, ignore_names, error_names}) {
@@ -119,7 +122,7 @@ odinlint_main :: proc(args: []string, version: string) -> int {
 	selection := select_names != nil || ignore_names != nil || error_names != nil || exit_zero
 
 	if list_rules || explain != "" {
-		if len(rest) > 0 || selection || fix_flag || (list_rules && explain != "") {
+		if len(rest) > 0 || selection || fix_flag || ci_format || (list_rules && explain != "") {
 			return odinlint_usage()
 		}
 		return list_lint_rules() if list_rules else explain_lint_rule(explain)
@@ -137,7 +140,7 @@ odinlint_main :: proc(args: []string, version: string) -> int {
 		fmt.println("odinlint version", version)
 		return 0
 	case "fix":
-		if selection || (diff && dry_run) {
+		if selection || ci_format || (diff && dry_run) {
 			return odinlint_usage()
 		}
 		fix_options.diff = diff
@@ -176,6 +179,8 @@ odinlint_main :: proc(args: []string, version: string) -> int {
 		}
 		setup(root_dir)
 	}
+	// find_root may return temp memory, and the sarif and github output read the root after collect_lint.
+	root_dir = strings.clone(root_dir)
 
 	entries: []Entry
 	ran: bool
@@ -200,7 +205,15 @@ odinlint_main :: proc(args: []string, version: string) -> int {
 		append(&kept, entry)
 	}
 	// lint returns its entries sorted within each target, in target order; check sorts them here.
-	print_entries(kept[:], sorted = command == "lint")
+	if command == "check" do sort_entries(kept[:])
+	switch format {
+	case "sarif":
+		print_sarif(kept[:], root_dir, version)
+	case "github":
+		print_github(kept[:], root_dir)
+	case:
+		print_entries(kept[:], sorted = true)
+	}
 
 	if len(kept) == 0 {
 		return 0
