@@ -40,6 +40,6 @@ echo "Building odinlint (./odinlint.sh)"
 
 if ! lint_output=$(OLS_BUILTIN_FOLDER="$PWD/builtin" ./odinlint lint src/server --exit-zero --error range-map-lookup); then
 	echo "Self-lint gate failed"
-	echo "$lint_output" | grep range-map-lookup
+	echo "$lint_output" | grep range-map-lookup || echo "$lint_output"
 	exit 1
 fi

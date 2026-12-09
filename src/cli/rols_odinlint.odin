@@ -6,7 +6,6 @@ import "core:os"
 import path "core:path/slashpath"
 import "core:strings"
 
-import "src:common"
 import "src:server"
 
 ODINLINT_USAGE :: `usage: odinlint <command> [options]
