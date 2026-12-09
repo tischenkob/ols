@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Corpus sweep: builds ./ols and ./odinfmt and runs them over pinned open-source Odin projects and Odin's core.
+# Corpus sweep: builds ./ols, ./odinlint and ./odinfmt and runs them over pinned open-source Odin projects and Odin's core.
 # Usage: tools/corpus_smoke.sh [--lsp] [PROJECT...]
 #   PROJECT  limits the run: ols tina Skald karl2d examples odin-godot odin-http core (default: all)
 #   --lsp    also drives the stdio LSP over every file
@@ -37,12 +37,14 @@ if [[ -z "$TIMEOUT" ]]; then
 fi
 
 ./build.sh >/dev/null
+./odinlint.sh >/dev/null
 ./odinfmt.sh >/dev/null
 OLS="$repo/ols"
+ODINLINT="$repo/odinlint"
 ODINFMT="$repo/odinfmt"
 export OLS_BUILTIN_FOLDER="$repo/builtin"
 
-# Resolved, because `ols query lint` prints resolved paths and the lint step compares them with package paths.
+# Resolved, because `odinlint lint` prints resolved paths and the lint step compares them with package paths.
 odin_root="$(odin root)"
 [[ -n "$odin_root" ]] || { echo "odin root printed nothing" >&2; exit 2; }
 odin_root="$(cd "$odin_root" && pwd -P)"
@@ -115,6 +117,26 @@ olsq() {
 	rc=0
 	(cd "$root" && "$TIMEOUT" 120 "$OLS" query --root "$root" "$@") >"$out" 2>"$out.err" </dev/null || rc=$?
 	local what="${*//$root\//}"
+	if [[ $rc -eq 124 ]]; then
+		fail "$step" "timeout 120s: $what"
+	elif [[ $rc -ge 128 ]]; then
+		fail "$step" "signal $((rc - 128)): $what"
+	elif grep -qiE 'panic|assertion' "$out.err"; then
+		fail "$step" "panic: $what: $(grep -m1 -iE 'panic|assertion' "$out.err")"
+	else
+		return 0
+	fi
+	return 1
+}
+
+# lintq OUT STEP COMMAND ARGS...: runs `odinlint COMMAND ARGS` in the project with a timeout and sets rc.
+# A timeout, a signal exit or a panic on stderr is reported and returns 1.
+lintq() {
+	local out="$1" step="$2" command="$3"
+	shift 3
+	rc=0
+	(cd "$root" && "$TIMEOUT" 120 "$ODINLINT" "$command" --root "$root" "$@") >"$out" 2>"$out.err" </dev/null || rc=$?
+	local what="$command ${*//$root\//}"
 	if [[ $rc -eq 124 ]]; then
 		fail "$step" "timeout 120s: $what"
 	elif [[ $rc -ge 128 ]]; then
@@ -425,9 +447,10 @@ for name in "${names[@]}"; do
 	cl_ok=0
 	while IFS= read -r pkg; do
 		ok=1
-		olsq "$w/check.out" check check "$pkg" || ok=0
-		if olsq "$w/lint.out" lint lint "$pkg"; then
-			if [[ $rc -ne 0 ]]; then
+		lintq "$w/check.out" check check "$pkg" || ok=0
+		# Exit 1 reports findings; 2 means lint could not run.
+		if lintq "$w/lint.out" lint lint "$pkg"; then
+			if [[ $rc -ge 2 ]]; then
 				fail lint "exit $rc: $(rel "$pkg"): $(head -1 "$w/lint.out.err")"
 				ok=0
 			elif grep -qxF "$pkg" "$w/pass"; then
@@ -510,7 +533,7 @@ for name in "${names[@]}"; do
 	fi
 	mod_result="none"
 	# The prefix assignment sets root for this one call only.
-	if ! root="$mod_root" olsq "$w/mod.out" modernize modernize --apply --no-check; then
+	if ! root="$mod_root" lintq "$w/mod.out" modernize fix --no-check; then
 		mod_result="crash"
 	elif [[ $rc -eq 0 ]]; then
 		if [[ $readonly_root -eq 1 ]]; then

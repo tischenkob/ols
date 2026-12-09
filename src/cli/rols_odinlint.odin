@@ -158,7 +158,7 @@ odinlint_main :: proc(args: []string, version: string) -> int {
 	targets: []string
 	root_dir := root
 	if len(paths) == 0 {
-		// check without DIR, as `ols query check` resolves it.
+		// check without DIR: the cwd package, else the packages of the root.
 		cwd := absolute(os.get_working_directory(context.temp_allocator) or_else ".")
 		if root_dir == "" do root_dir = find_root(cwd)
 		setup(root_dir)

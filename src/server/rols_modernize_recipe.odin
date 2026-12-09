@@ -15,7 +15,7 @@ import "core:sync"
 import "src:common"
 
 // User-defined rewrites from the `modernize_recipes` config key. Each recipe is the rule
-// `recipe/<name>` of family `recipe`, in the default set. Only `ols query modernize` runs them.
+// `recipe/<name>` of family `recipe`, in the default set. Only `odinlint fix` runs them.
 //
 // `match` is Odin source with `$name` metavariables. One expression statement is an expression
 // pattern and matches any expression; anything else is a statement-sequence pattern and matches

@@ -7,7 +7,7 @@ OLS="$PWD/ols"
 export OLS_BUILTIN_FOLDER="$PWD/builtin"
 
 dir="$(mktemp -d)"
-trap 'rm -rf "$dir" "$dir.link" "$dir.bare"' EXIT
+trap 'rm -rf "$dir" "$dir.link"' EXIT
 mkdir "$dir/bad"
 echo '{}' > "$dir/ols.json"
 cat > "$dir/main.odin" <<'ODIN'
@@ -58,19 +58,6 @@ expect() {
 	out="$("$@")"
 	if ! grep -q -- "$pattern" <<<"$out"; then
 		echo "FAIL $name: expected $pattern in:" >&2
-		echo "$out" >&2
-		exit 1
-	fi
-	echo "ok $name"
-}
-
-# Like expect, and the command must exit 1, as `check` does when it reports an error.
-expect_exit1() {
-	local name="$1" pattern="$2" out got=0
-	shift 2
-	out="$("$@")" || got=$?
-	if [[ $got -ne 1 ]] || ! grep -q -- "$pattern" <<<"$out"; then
-		echo "FAIL $name: exit $got, expected 1 and $pattern in:" >&2
 		echo "$out" >&2
 		exit 1
 	fi
@@ -924,229 +911,17 @@ cmp -s "$dir/at/at.odin" "$dir/at.orig" || { echo "FAIL attr check-failed rollba
 echo "ok attr check-failed rollback"
 expect attr-check-failed-error "^error: .*at.odin:.*Unknown attribute element name 'foobar'" sh -c "\"$OLS\" query attr add \"$dir/at.counter\" foobar --apply 2>&1 || true"
 rm "$dir/at.orig"
-expect_exit1 check "not an int\|Cannot assign\|cannot" "$OLS" query check "$dir/bad"
-expect_exit1 check-text 'bad.odin:3:10: error:' "$OLS" query check "$dir/bad"
-expect_exit1 check-json '"diagnostic"' "$OLS" query check "$dir/bad" --json
-mkdir "$dir/lint"
-cat > "$dir/lint/a.odin" <<'ODIN'
-package lint
-
-import "core:os"
-
-@(private)
-never_called :: proc() {}
-
-BadName :: proc() -> bool {
-	x := 1
-	x = x
-	arr: [2]int = {1, 1}
-	_ = arr
-	m: map[int]map[string][dynamic]int
-	for v in m[1]["k"] {
-		_ = v
-	}
-	return x > 0
-}
-
-main :: proc() {
-	BadName()
-}
-ODIN
-cat > "$dir/lint/b.odin" <<'ODIN'
-package lint
-
-helper :: proc() {}
-ODIN
-for code in unused-declaration self-assignment naming Unused array-broadcast range-map-lookup; do
-	expect "lint-$code" "\[$code\]" "$OLS" query lint "$dir/lint"
-done
-# The compiler rejects this call too, so it stays out of the lint package that `query check` must pass.
-mkdir "$dir/lintres"
-printf 'package lintres\n\n@(require_results)\nf :: proc() -> bool { return true }\n\ng :: proc() {\n\tf()\n}\n' > "$dir/lintres/a.odin"
-expect lint-ignored-result "\[ignored-result\]" "$OLS" query lint "$dir/lintres"
-expect lint-file self-assignment "$OLS" query lint "$dir/lint/a.odin"
-if "$OLS" query lint "$dir/lint" --fail-on range-map-lookup > /dev/null; then echo "FAIL lint-fail-on: exit 0"; exit 1; fi
-"$OLS" query lint "$dir/lint" --fail-on no-such-code > /dev/null || { echo "FAIL lint-fail-on-clean"; exit 1; }
-echo "ok lint-fail-on"
-# Several paths: each is linted, in the order given, a shared file once, and --fail-on covers all of them.
-mkdir "$dir/lint2" && printf 'package lint2\n\nlower_const :: 1\n' > "$dir/lint2/c.odin"
-out="$("$OLS" query lint "$dir/lint2" "$dir/lint" "$dir/lint/a.odin")"
-[[ "$(head -1 <<<"$out")" == *lint2/c.odin* ]] || { echo "FAIL lint-multi-order:"; echo "$out"; exit 1; }
-[[ "$(grep -c '\[self-assignment\]' <<<"$out")" -eq 1 ]] || { echo "FAIL lint-multi-dedupe:"; echo "$out"; exit 1; }
-echo "ok lint-multi"
-expect_exit 1 lint-multi-fail-on "$OLS" query lint "$dir/lint2" "$dir/lint" --fail-on range-map-lookup
-expect lint-multi-json 'lint2/c.odin"' "$OLS" query lint "$dir/lint" "$dir/lint2" --json
-expect_exit 2 symbols-extra-arg "$OLS" query symbols "$dir/lint/a.odin" "$dir/lint/b.odin"
+expect_exit 2 symbols-extra-arg "$OLS" query symbols "$dir/main.odin" "$dir/util.odin"
 expect_exit 2 def-extra-arg "$OLS" query def "$dir/main.odin:6:11" "$dir/main.odin:6:11"
 expect_exit 2 find-extra-arg "$OLS" query find add extra
-# A directory covers the packages below it, like modernize; one without a package is an error.
-mkdir -p "$dir/lintdeep/sub" "$dir/lintnone/empty"
-printf 'package sub\n\nlower_sub :: 1\n' > "$dir/lintdeep/sub/s.odin"
-expect lint-recursive "lintdeep/sub/s.odin:3:1: .*\[naming\]" "$OLS" query lint "$dir/lintdeep"
-# The walk skips what check skips: hidden directories such as .claude/worktrees copies.
-mkdir -p "$dir/lintdeep/.hidden/copy"
-printf 'package copy\n\nlower_copy :: 1\n' > "$dir/lintdeep/.hidden/copy/c.odin"
-if "$OLS" query lint "$dir/lintdeep" | grep -q "lower_copy"; then echo "FAIL lint-skips-hidden"; exit 1; fi
-echo "ok lint-skips-hidden"
-# check DIR DIR reports each lint once.
-[[ "$("$OLS" query check "$dir/lint" "$dir/lint" | grep -c '\[self-assignment\]')" -eq 1 ]] || { echo "FAIL check-twice-once"; exit 1; }
-echo "ok check-twice-once"
-expect_exit 1 lint-no-package "$OLS" query lint "$dir/lintnone"
-# lint and check filter the files of a kept directory too; a file named on the command line is linted.
-if command -v git >/dev/null; then
-	mkdir -p "$dir/lintgi/sub"
-	printf 'package sub
-
-lower_kept :: 1
-' > "$dir/lintgi/sub/kept.odin"
-	printf 'package sub
-
-lower_ignored :: 1
-' > "$dir/lintgi/sub/ignored.odin"
-	echo 'lintgi/sub/ignored.odin' >> "$dir/.gitignore"
-	out="$("$OLS" query lint "$dir/lintgi")"
-	[[ "$out" == *lower_kept* && "$out" != *lower_ignored* ]] || { echo "FAIL lint-gitignored-file: $out"; exit 1; }
-	echo "ok lint-gitignored-file"
-	out="$("$OLS" query check "$dir/lintgi/sub")"
-	[[ "$out" == *lower_kept* && "$out" != *lower_ignored* ]] || { echo "FAIL check-gitignored-file: $out"; exit 1; }
-	echo "ok check-gitignored-file"
-	expect lint-named-gitignored-file "lower_ignored" "$OLS" query lint "$dir/lintgi/sub/ignored.odin"
-	sed -i.bak '/lintgi/d' "$dir/.gitignore" && rm -f "$dir/.gitignore.bak"
-	rm -rf "$dir/lintgi"
-fi
-# lint notes a file that does not parse on stderr, still reports its lints, as the server does, and keeps its exit code.
-mkdir "$dir/lintbroken"
-printf 'package lintbroken
-
-lower_ok :: 1
-' > "$dir/lintbroken/ok.odin"
-printf 'package lintbroken
-
-lower_broken :: 1
-
-f :: proc( {
-' > "$dir/lintbroken/broken.odin"
-expect lint-unparsed-note "broken.odin: the file does not parse, its lints may be incomplete$" sh -c "\"$OLS\" query lint \"$dir/lintbroken\" 2>&1 >/dev/null"
-expect lint-unparsed-lints "broken.odin:3:1: .*lower_broken \\[naming\\]" "$OLS" query lint "$dir/lintbroken"
-expect_exit 0 lint-unparsed-exit "$OLS" query lint "$dir/lintbroken"
-expect_exit 1 lint-unparsed-fail-on "$OLS" query lint "$dir/lintbroken/broken.odin" --fail-on naming
-rm -rf "$dir/lintbroken"
-# The indexer's log lines, such as a file of an imported package that does not parse, stay off stderr.
-mkdir -p "$dir/logq/z" "$dir/logq/use"
-printf 'x := 1\n' > "$dir/logq/z/bad.odin"
-printf 'package use\n\nimport "../z"\n\nmain :: proc() {\n\t_ = z.x\n}\n' > "$dir/logq/use/u.odin"
-if "$OLS" query lint "$dir/logq/use" 2>&1 >/dev/null | grep -q '\[ERROR\]'; then echo "FAIL cli-no-index-log"; exit 1; fi
-echo "ok cli-no-index-log"
 # The CLI still reports a missing builtin folder: a copy of the binary has no builtin/ beside it.
 mkdir "$dir/nobuiltin" && cp "$OLS" "$dir/nobuiltin/ols"
 expect missing-builtin "Failed to find the builtin folder" sh -c "OLS_BUILTIN_FOLDER=\"$dir/no-such-dir\" \"$dir/nobuiltin/ols\" query symbols \"$dir/main.odin\" 2>&1 || true"
-expect check-multi "\[naming\]" "$OLS" query check "$dir/lint" "$dir/lint2"
-expect check-lints "\[self-assignment\]" "$OLS" query check "$dir/lint"
-mdir="$dir/mod"
-mkdir "$mdir"
-echo '{}' > "$mdir/ols.json"
-cat > "$mdir/m.odin" <<'ODIN'
-package mod
-
-import "core:fmt"
-
-has :: proc(s: []int, x: int) -> bool {
-	for e in s {
-		if e == x {
-			return true
-		}
-	}
-	return false
-}
-
-main :: proc() {
-	xs := []int{1, 2}
-	for i := 0; i < len(xs); i += 1 {
-		fmt.println(xs[i], has(xs, 1))
-	}
-}
-ODIN
-expect modernize-list "^use-stdlib/contains	idiom	default" "$OLS" query modernize --list
-rc=0
-"$OLS" query modernize "$mdir" --rule no-such-rule >/dev/null 2>&1 || rc=$?
-[[ $rc == 2 ]] || { echo "FAIL modernize unknown rule: exit $rc"; exit 1; }
-echo "ok modernize-unknown-rule"
-if command -v git >/dev/null; then
-	git -C "$mdir" init -q
-	echo 'gen/' > "$mdir/.gitignore"
-	mkdir "$mdir/gen"
-	sed 's/^package mod/package gen/; /^main ::/,$d' "$mdir/m.odin" > "$mdir/gen/gen.odin"
-fi
-# A hidden directory, such as a snapshot fixture folder, is skipped as lint skips it.
-mkdir "$mdir/.snap"
-sed 's/^package mod/package snap/; /^main ::/,$d' "$mdir/m.odin" > "$mdir/.snap/snap.odin"
-rc=0
-"$OLS" query modernize "$mdir" > "$dir/modernize.out" || rc=$?
-[[ $rc == 0 ]] || { echo "FAIL modernize dry-run: exit $rc"; exit 1; }
-grep -q "m.odin:6:2: \[use-stdlib/contains\] Replace with slice.contains" "$dir/modernize.out" || { echo "FAIL modernize dry-run:"; cat "$dir/modernize.out"; exit 1; }
-echo "ok modernize dry-run"
-expect modernize-diff "^+++ b/m.odin" "$OLS" query modernize "$mdir" --diff
-# The summary counts the fixes the list prints, not the one whole-file edit per file.
-fixes=$(grep -c "^/.*: \[" "$dir/modernize.out")
-[[ $fixes -gt 1 ]] || { echo "FAIL modernize-diff-count: $fixes fixes"; exit 1; }
-expect modernize-diff-count "^modernize: $fixes edits in 1 file$" "$OLS" query modernize "$mdir" --diff
-expect modernize-apply "^modernize: .* written" "$OLS" query --root "$mdir" modernize --apply
-grep -q "return slice.contains(s, x)" "$mdir/m.odin" && grep -q '^import "core:slice"' "$mdir/m.odin" && grep -q "for i in 0 ..< len(xs)" "$mdir/m.odin" || { echo "FAIL modernize-apply"; exit 1; }
-odin check "$mdir" -no-entry-point
-echo "ok modernize-apply check"
-if [[ -d "$mdir/gen" ]]; then
-	grep -q "for e in s" "$mdir/gen/gen.odin" && ! grep -q "gen.odin" "$dir/modernize.out" || { echo "FAIL modernize touched a gitignored file"; exit 1; }
-	echo "ok modernize-gitignored"
-fi
-grep -q "for e in s" "$mdir/.snap/snap.odin" && ! grep -q "snap.odin" "$dir/modernize.out" || { echo "FAIL modernize touched a hidden directory"; exit 1; }
-echo "ok modernize-hidden"
-rc=0
-"$OLS" query --root "$mdir" modernize > /dev/null || rc=$?
-[[ $rc == 3 ]] || { echo "FAIL modernize not clean after apply: exit $rc"; exit 1; }
-echo "ok modernize-clean"
-mkdir "$dir/mig"
-cat > "$dir/mig/m.odin" <<'ODIN'
-package mig
-
-import "core:runtime"
-
-main :: proc() {
-	_ = runtime.Allocator{}
-	#partial switch info in type_info_of(int).variant {
-	case runtime.Type_Info_Integer:
-		_ = info.signed
-	}
-}
-ODIN
-expect modernize-migration "^modernize: .* written" "$OLS" query --root "$dir/mig" modernize --rule migration --apply
-grep -q '^import "base:runtime"' "$dir/mig/m.odin" || { echo "FAIL modernize-migration"; cat "$dir/mig/m.odin"; exit 1; }
-grep -q 'case ^runtime.Type_Info_Integer:' "$dir/mig/m.odin" || { echo "FAIL modernize-type-info"; cat "$dir/mig/m.odin"; exit 1; }
-odin check "$dir/mig"
-echo "ok modernize-migration check"
-mkdir "$dir/rec"
-cat > "$dir/rec/ols.json" <<'JSON'
-{"modernize_recipes": [
-	{"name": "is-empty", "match": "len($s) == 0", "replace": "slice.is_empty($s)", "imports": ["core:slice"], "where": [{"var": "s", "kind": "slice"}]},
-	{"name": "broken", "match": "f($x)", "replace": "g($y)"}
-]}
-JSON
-cat > "$dir/rec/m.odin" <<'ODIN'
-package rec
-
-import "core:fmt"
-
-main :: proc() {
-	xs := []int{1}
-	d: [dynamic]int
-	fmt.println(len(xs) == 0, len(d) == 0)
-}
-ODIN
-expect modernize-recipe-list "^recipe/is-empty	recipe	default" "$OLS" query --root "$dir/rec" modernize --list
-"$OLS" query --root "$dir/rec" modernize --rule recipe --apply > "$dir/recipe.out" 2> "$dir/recipe.err" || { echo "FAIL modernize-recipe"; cat "$dir/recipe.out" "$dir/recipe.err"; exit 1; }
-grep -q "recipe broken: replace uses \$y, which match does not bind; skipped" "$dir/recipe.err" || { echo "FAIL modernize-recipe error:"; cat "$dir/recipe.err"; exit 1; }
-grep -q "fmt.println(slice.is_empty(xs), len(d) == 0)" "$dir/rec/m.odin" && grep -q '^import "core:slice"' "$dir/rec/m.odin" || { echo "FAIL modernize-recipe"; cat "$dir/rec/m.odin"; exit 1; }
-odin check "$dir/rec"
-echo "ok modernize-recipe check"
+# check, lint and modernize moved to odinlint, so ols query reads them as unknown commands.
+for moved in check lint modernize; do
+	expect_exit 2 "$moved-moved-to-odinlint" "$OLS" query "$moved" "$dir/bad"
+	expect "$moved-moved-usage" "^usage: ols query" sh -c "\"$OLS\" query $moved \"$dir/bad\" 2>&1 || true"
+done
 mkdir "$dir/t"
 cat > "$dir/t/t_test.odin" <<'ODIN'
 package t
@@ -1172,8 +947,7 @@ echo "ok test failure exit"
 if "$OLS" query nonsense >/dev/null 2>&1; then echo "FAIL usage exit"; exit 1; fi
 echo "ok usage"
 # --help with any command prints the usage on stdout and exits 0, instead of reading --help as a path.
-expect modernize-help "^usage: ols query" "$OLS" query modernize --help
-expect lint-help "^usage: ols query" "$OLS" query lint -h
+expect actions-help "^usage: ols query" "$OLS" query actions -h
 expect help-alone "^usage: ols query" "$OLS" query --help
 # Compile gate: an unedited importer is checked, existing errors warn, and an existing error that names
 # the renamed symbol or package is not new.
@@ -1254,52 +1028,12 @@ printf 'package user\n\nimport "../rpold"\n\nmain :: proc() {\n\ts: string = rpo
 expect_exit 0 existing-error-package-renamed "$OLS" query rename-package "$dir/rp/rpold" rpnew --apply
 [[ -d "$dir/rp/rpnew" ]] && grep -q "s: string = rpnew.P()" "$dir/rp/user/u.odin" || { echo "FAIL existing-error-package-renamed text"; exit 1; }
 rm -rf "$dir/rp"
-# Compile gate and checker command line. A repeated flag in checker_args no longer blanks the diagnostics,
-# a check that cannot run exits 1, the gate checks without the style vets, and the gate asks odin for
-# every error, so the set does not change between runs.
-mkdir "$dir/dupe"
-printf 'package dupe\n\nf :: proc() {\n\tx: int = "s"\n\t_ = x\n}\n' > "$dir/dupe/d.odin"
-echo '{"checker_args": "-no-entry-point"}' > "$dir/ols.json"
-expect_exit1 dupe-flag-reports-the-error "d.odin:4:11: error: Cannot convert" "$OLS" query check "$dir/dupe"
-# The skip list also holds each path with symlinks resolved, since the CLI resolves its paths (/var on macOS).
-echo '{"checker_skip_packages": ["'"$dir/dupe"'"]}' > "$dir/ols.json"
-expect_exit 0 check-skipped-package "$OLS" query check "$dir/dupe"
-echo '{"odin_command": "/nonexistent/odin"}' > "$dir/ols.json"
-expect_exit 1 check-without-odin "$OLS" query check "$dir/dupe"
-expect check-without-odin-message "^error: \`odin check\` could not start" sh -c "\"$OLS\" query check \"$dir/dupe\" 2>&1 || true"
-echo '{}' > "$dir/ols.json"
-rm -rf "$dir/dupe"
+# Compile gate: it checks without the style vets.
 mkdir -p "$dir/vs/lib" "$dir/vs/use"
 printf 'package lib\n\nT :: struct {\n\ta, b: int\n}\n\nL :: proc() -> int {\n\treturn 1\n}\n' > "$dir/vs/lib/lib.odin"
 printf 'package use\n\nimport "../lib"\n\nmain :: proc() {\n\t_ = lib.L()\n}\n' > "$dir/vs/use/use.odin"
 expect_exit 4 gate-sees-past-a-style-syntax-error "$OLS" query attr add "$dir/vs/lib.L" private --apply
 rm -rf "$dir/vs"
-mkdir "$dir/many"
-{
-	printf 'package many\n\nf :: proc(x: int) {\n\tif (x > 0) {}\n}\n'
-	for i in $(seq 1 60); do printf 'g_%d :: proc() { missing_%d() }\n' "$i" "$i"; done
-} > "$dir/many/many.odin"
-cp "$dir/many/many.odin" "$dir/many.orig"
-for run in 1 2 3 4 5; do
-	cp "$dir/many.orig" "$dir/many/many.odin"
-	expect_exit 0 "gate-stable-over-the-error-limit-$run" "$OLS" query modernize "$dir/many" --apply
-done
-rm -rf "$dir/many" "$dir/many.orig"
-# A missing trailing comma is a Syntax Error under -vet-style and hides every type error of the package,
-# so the check reruns without the style flags and keeps the comma as a warning.
-mkdir "$dir/sty"
-printf 'package sty\n\nS :: struct {\n\ta: int,\n}\n\nf :: proc() {\n\ts := S{\n\t\ta = 1\n\t}\n\tx: int = "s"\n\t_, _ = s, x\n}\n' > "$dir/sty/s.odin"
-expect_exit1 style-syntax-error-is-a-warning "s.odin:9:8: warning: Syntax Error: Expected a comma" "$OLS" query check "$dir/sty"
-expect_exit1 style-rerun-reports-the-type-error "s.odin:11:11: error: Cannot convert" "$OLS" query check "$dir/sty"
-# The rerun without the style flags crashes once and runs again.
-printf '#!/usr/bin/env bash\nif [[ "$1" == check && " $* " != *" -vet-style "* && ! -e "%s" ]]; then touch "%s"; kill -SEGV $$; fi\nexec odin "$@"\n' "$dir/sty.crashed" "$dir/sty.crashed" > "$dir/sty-odin"
-chmod +x "$dir/sty-odin"
-echo '{"odin_command": "'"$dir/sty-odin"'"}' > "$dir/ols.json"
-expect_exit1 style-rerun-restarts-after-a-crash "s.odin:11:11: error: Cannot convert" "$OLS" query check "$dir/sty"
-[[ -e "$dir/sty.crashed" ]] || { echo "FAIL style-rerun-restarts-after-a-crash never crashed"; exit 1; }
-echo '{}' > "$dir/ols.json"
-rm -f "$dir/sty-odin" "$dir/sty.crashed"
-rm -rf "$dir/sty"
 # A check that a signal kills before it prints anything runs once more: the first `odin check` crashes.
 mkdir "$dir/sg"
 printf 'package sg\n\nf :: proc() -> int {\n\treturn 1\n}\n' > "$dir/sg/sg.odin"
@@ -1358,40 +1092,6 @@ expect gate-rewrite-refuses-a-changed-file "^error: .*nd.odin changed on disk si
 grep -q '^// touched' "$dir/nd/nd.odin" && ! grep -q '@(cold)' "$dir/nd/nd.odin" || { echo "FAIL gate-rewrite-refuses-a-changed-file lost the change"; exit 1; }
 echo '{}' > "$dir/ols.json"
 rm -rf "$dir/nd" "$dir/nd.orig" "$dir/nd-odin" "$dir/nd.count"
-# The second check after the write covers every package. modernize edits packages a and c, which do not
-# import each other. c already reports `Undeclared name: one`, and the fake odin reports the same message in a
-# once its edit is written: always, or with `once` only on the first check that sees the edit.
-mkdir -p "$dir/mp/a" "$dir/mp/c"
-for p in a c; do
-	printf 'package %s\n\nf :: proc(x: int) {\n\tif (x > 0) {}\n}\n' "$p" > "$dir/mp/$p/$p.odin"
-	cp "$dir/mp/$p/$p.odin" "$dir/mp.$p.orig"
-done
-mp_odin() {
-	cat > "$dir/mp-odin" <<SH
-#!/usr/bin/env bash
-[[ "\$1" == check ]] || exec odin "\$@"
-case "\$2" in
-*/a)
-	grep -q 'if (x' "\$2/a.odin" && exit 0
-	if [[ "$1" == once ]]; then [[ -e "$dir/mp.seen" ]] && exit 0; touch "$dir/mp.seen"; fi;;
-*/c) ;;
-*) exit 0;;
-esac
-printf '{"error_count":1,"errors":[{"type":"error","pos":{"file":"%s/%s.odin","offset":0,"line":4,"column":2,"end_column":3},"msgs":["Undeclared name: one"]}]}' "\$2" "\$(basename "\$2")"
-exit 1
-SH
-	chmod +x "$dir/mp-odin"
-	rm -f "$dir/mp.seen"
-}
-echo '{"odin_command": "'"$dir/mp-odin"'"}' > "$dir/ols.json"
-mp_odin always
-expect_exit 4 gate-second-run-sees-a-new-copy-of-an-existing-error "$OLS" query modernize "$dir/mp" --apply
-cmp -s "$dir/mp/a/a.odin" "$dir/mp.a.orig" && cmp -s "$dir/mp/c/c.odin" "$dir/mp.c.orig" || { echo "FAIL gate-second-run-sees-a-new-copy-of-an-existing-error is not rolled back byte for byte"; exit 1; }
-mp_odin once
-expect_exit 0 gate-second-run-drops-a-one-off-copy "$OLS" query modernize "$dir/mp" --apply
-! grep -q 'if (x' "$dir/mp/a/a.odin" || { echo "FAIL gate-second-run-drops-a-one-off-copy did not write the edit"; exit 1; }
-echo '{}' > "$dir/ols.json"
-rm -rf "$dir/mp" "$dir/mp.a.orig" "$dir/mp.c.orig" "$dir/mp-odin" "$dir/mp.seen"
 # checker_variants adds a gate check with its args: require_results on L breaks only the SIM build.
 mkdir "$dir/vr"
 printf 'package vr\n\nSIM :: #config(SIM, false)\n\nL :: proc() -> int {\n\treturn 1\n}\n\nwhen SIM {\n\tsim_step :: proc() {\n\t\tL()\n\t}\n}\n' > "$dir/vr/vr.odin"
@@ -1418,20 +1118,6 @@ rm -f "$dir/vo-odin"
 echo '{}' > "$dir/ols.json"
 expect_exit 0 without-variant-applies "$OLS" query attr add "$dir/vr.L" require_results --apply
 rm -rf "$dir/vr" "$dir/vr.orig"
-# A quoted checker_args value keeps its space.
-mkdir -p "$dir/sp/my lib/lib" "$dir/sp/use"
-printf 'package lib\n\nV :: 3\n' > "$dir/sp/my lib/lib/l.odin"
-printf 'package use\n\nimport "x:lib"\n\nf :: proc() -> int {\n\treturn lib.V\n}\n' > "$dir/sp/use/u.odin"
-echo '{"checker_args": "-collection:x=\"'"$dir"'/sp/my lib\""}' > "$dir/ols.json"
-out="$("$OLS" query check "$dir/sp/use" 2>&1 || true)"
-if grep -q "error" <<<"$out"; then
-	echo "FAIL checker-args-quoted-space:" >&2
-	echo "$out" >&2
-	exit 1
-fi
-echo "ok checker-args-quoted-space"
-rm -rf "$dir/sp"
-echo '{}' > "$dir/ols.json"
 
 # Path arguments, the workspace root and the commands without an argument.
 mkdir -p "$dir/cli/pkg" "$dir/cli/other"
@@ -1464,28 +1150,15 @@ expect symbol-path-cwd-member "^+[[:space:]]y: int," sh -c "cd \"$dir/cli/pkg\" 
 expect actions-apply-missing-file "^actions: refused, nothing written$" sh -c "\"$OLS\" query actions \"$dir/cli/missing.odin:1:1\" --apply T 2>&1 || true"
 expect actions-apply-missing-file-json '"status": "refused"' sh -c "\"$OLS\" query actions \"$dir/cli/missing.odin:1:1\" --apply T --json || true"
 expect_exit 1 actions-apply-missing-file-exit "$OLS" query actions "$dir/cli/missing.odin:1:1" --apply T
-# check and tests without an argument cover every package below the root; check exits 1 on an error.
+# tests without an argument covers every package below the root.
 expect tests-root "other/o_test.odin:6:1: named" sh -c "cd \"$dir/cli\" && \"$OLS\" query tests"
-expect_exit1 check-root "other/o_test.odin:8:10: error:" sh -c "cd \"$dir/cli\" && \"$OLS\" query check"
 mkdir "$dir/cli/empty"
-expect_exit 1 check-empty-dir "$OLS" query check "$dir/cli/empty"
-expect check-empty-dir-message "^error: no package in .*cli/empty$" sh -c "\"$OLS\" query check \"$dir/cli/empty\" 2>&1 || true"
 expect check-empty-dir-message-tests "^error: no package in .*cli/empty$" sh -c "\"$OLS\" query tests \"$dir/cli/empty\" 2>&1 || true"
 mkdir "$dir/cli/none"
 echo '{}' > "$dir/cli/none/ols.json"
-expect check-no-package-message "^error: no package in .*cli/none$" sh -c "cd \"$dir/cli/none\" && \"$OLS\" query check 2>&1 || true"
-# In a directory with .odin files they cover that package alone; with no ols.json and no package it is an error.
-out="$(cd "$dir/cli/pkg" && "$OLS" query check 2>&1 || true)"
-[[ "$out" != *o_test* ]] || { echo "FAIL check-cwd-package-only: $out"; exit 1; }
-echo "ok check-cwd-package-only"
-expect_exit 0 check-cwd-package-exit sh -c "cd \"$dir/cli/pkg\" && \"$OLS\" query check"
+# In a directory with .odin files it covers that package alone.
 expect tests-cwd-package "o_test.odin:6:1: named" sh -c "cd \"$dir/cli/other\" && \"$OLS\" query tests"
-mkdir "$dir.bare"
-expect_exit 1 check-no-ols-json sh -c "cd \"$dir.bare\" && \"$OLS\" query check"
-expect check-no-ols-json-message "^error: no package in .*\.bare$" sh -c "cd \"$dir.bare\" && \"$OLS\" query check 2>&1 || true"
-rmdir "$dir.bare"
 expect_exit 1 tests-no-package sh -c "cd \"$dir/cli/none\" && \"$OLS\" query tests"
-expect_exit 0 check-clean-exit "$OLS" query check "$dir/cli/pkg"
 # test DIR NAME names a test that exists.
 expect_exit 1 test-unknown-name "$OLS" query test "$dir/cli/other" nope
 expect test-unknown-name-message '^error: no test "nope" in ' sh -c "\"$OLS\" query test \"$dir/cli/other\" nope 2>&1 || true"

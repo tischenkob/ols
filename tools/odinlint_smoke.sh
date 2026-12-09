@@ -11,7 +11,7 @@ ODINLINT="$(cd "$(dirname "$ODINLINT")" && pwd)/$(basename "$ODINLINT")"
 export OLS_BUILTIN_FOLDER="$PWD/builtin"
 
 dir="$(mktemp -d)"
-trap 'rm -rf "$dir"' EXIT
+trap 'rm -rf "$dir" "$dir.bare"' EXIT
 echo '{}' > "$dir/ols.json"
 mkdir "$dir/lint" "$dir/clean" "$dir/bad" "$dir/ignore" "$dir/mod" "$dir/none"
 cat > "$dir/lint/a.odin" <<'ODIN'
@@ -84,6 +84,7 @@ main :: proc() {
 	}
 }
 ODIN
+cp "$dir/mod/m.odin" "$dir/mod.orig"
 # A comma in the directory name tests the escaping of the file property of the GitHub output.
 mkdir "$dir/c,i"
 cat > "$dir/c,i/ci.odin" <<'ODIN'
@@ -250,3 +251,286 @@ grep -q "return slice.contains(s, x)" "$dir/mod/m.odin" && grep -q '^import "cor
 	{ echo "FAIL fix-applied"; cat "$dir/mod/m.odin"; exit 1; }
 echo "ok fix-applied"
 expect 3 fix-nothing-left "" "$ODINLINT" fix "$dir/mod"
+
+# The check, lint and modernize scenarios that cli_smoke.sh ran through ols query, in a workspace of their own.
+q="$dir/q"
+mkdir "$q"
+echo '{}' > "$q/ols.json"
+if command -v git >/dev/null; then git -C "$q" init -q; fi
+mkdir "$q/bad"
+printf 'package bad\n\nx: int = "not an int"\n' > "$q/bad/bad.odin"
+expect 1 q-check "not an int\|Cannot assign\|cannot" "$ODINLINT" check "$q/bad"
+expect 1 q-check-text 'bad.odin:3:10: error:' "$ODINLINT" check "$q/bad"
+expect 1 q-check-json '"diagnostic"' "$ODINLINT" check "$q/bad" --format json
+mkdir "$q/lint"
+cat > "$q/lint/a.odin" <<'ODIN'
+package lint
+
+import "core:os"
+
+@(private)
+never_called :: proc() {}
+
+BadName :: proc() -> bool {
+	x := 1
+	x = x
+	arr: [2]int = {1, 1}
+	_ = arr
+	m: map[int]map[string][dynamic]int
+	for v in m[1]["k"] {
+		_ = v
+	}
+	return x > 0
+}
+
+main :: proc() {
+	BadName()
+}
+ODIN
+printf 'package lint\n\nhelper :: proc() {}\n' > "$q/lint/b.odin"
+for code in unused-declaration self-assignment naming Unused array-broadcast range-map-lookup; do
+	expect 1 "q-lint-$code" "\[$code\]" "$ODINLINT" lint "$q/lint"
+done
+# The compiler rejects this call too, so it stays out of the lint package that check must pass.
+mkdir "$q/lintres"
+printf 'package lintres\n\n@(require_results)\nf :: proc() -> bool { return true }\n\ng :: proc() {\n\tf()\n}\n' > "$q/lintres/a.odin"
+expect 1 q-lint-ignored-result "\[ignored-result\]" "$ODINLINT" lint "$q/lintres"
+expect 1 q-lint-file self-assignment "$ODINLINT" lint "$q/lint/a.odin"
+# --exit-zero --error C exits 1 when C is reported, and 0 when it is not.
+expect 1 q-lint-error-code "\[range-map-lookup\]" "$ODINLINT" lint "$q/lint" --exit-zero --error range-map-lookup
+expect 0 q-lint-error-code-clean "\[range-map-lookup\]" "$ODINLINT" lint "$q/lint" --exit-zero --error printf-arity
+# Several paths: each is linted, in the order given, a shared file once, and --error covers all of them.
+mkdir "$q/lint2" && printf 'package lint2\n\nlower_const :: 1\n' > "$q/lint2/c.odin"
+out="$("$ODINLINT" lint "$q/lint2" "$q/lint" "$q/lint/a.odin" || true)"
+[[ "$(head -1 <<<"$out")" == *lint2/c.odin* ]] || { echo "FAIL q-lint-multi-order:"; echo "$out"; exit 1; }
+[[ "$(grep -c '\[self-assignment\]' <<<"$out")" -eq 1 ]] || { echo "FAIL q-lint-multi-dedupe:"; echo "$out"; exit 1; }
+echo "ok q-lint-multi"
+expect 1 q-lint-multi-error-code "\[range-map-lookup\]" "$ODINLINT" lint "$q/lint2" "$q/lint" --exit-zero --error range-map-lookup
+expect 1 q-lint-multi-json 'lint2/c.odin"' "$ODINLINT" lint "$q/lint" "$q/lint2" --format json
+# A directory covers the packages below it, like fix; one without a package is an error.
+mkdir -p "$q/lintdeep/sub" "$q/lintnone/empty"
+printf 'package sub\n\nlower_sub :: 1\n' > "$q/lintdeep/sub/s.odin"
+expect 1 q-lint-recursive "lintdeep/sub/s.odin:3:1: .*\[naming\]" "$ODINLINT" lint "$q/lintdeep"
+# The walk skips what check skips: hidden directories such as .claude/worktrees copies.
+mkdir -p "$q/lintdeep/.hidden/copy"
+printf 'package copy\n\nlower_copy :: 1\n' > "$q/lintdeep/.hidden/copy/c.odin"
+expect_not 1 q-lint-skips-hidden "lower_copy" "$ODINLINT" lint "$q/lintdeep"
+# check DIR DIR reports each lint once.
+out="$("$ODINLINT" check "$q/lint" "$q/lint" || true)"
+[[ "$(grep -c '\[self-assignment\]' <<<"$out")" -eq 1 ]] || { echo "FAIL q-check-twice-once: $out"; exit 1; }
+echo "ok q-check-twice-once"
+expect 2 q-lint-no-package "^error: no package in .*lintnone$" "$ODINLINT" lint "$q/lintnone"
+# lint and check filter the files of a kept directory too; a file named on the command line is linted.
+if command -v git >/dev/null; then
+	mkdir -p "$q/lintgi/sub"
+	printf 'package sub\n\nlower_kept :: 1\n' > "$q/lintgi/sub/kept.odin"
+	printf 'package sub\n\nlower_ignored :: 1\n' > "$q/lintgi/sub/ignored.odin"
+	echo 'lintgi/sub/ignored.odin' >> "$q/.gitignore"
+	out="$("$ODINLINT" lint "$q/lintgi" || true)"
+	[[ "$out" == *lower_kept* && "$out" != *lower_ignored* ]] || { echo "FAIL q-lint-gitignored-file: $out"; exit 1; }
+	echo "ok q-lint-gitignored-file"
+	out="$("$ODINLINT" check "$q/lintgi/sub" || true)"
+	[[ "$out" == *lower_kept* && "$out" != *lower_ignored* ]] || { echo "FAIL q-check-gitignored-file: $out"; exit 1; }
+	echo "ok q-check-gitignored-file"
+	expect 1 q-lint-named-gitignored-file "lower_ignored" "$ODINLINT" lint "$q/lintgi/sub/ignored.odin"
+	sed -i.bak '/lintgi/d' "$q/.gitignore" && rm -f "$q/.gitignore.bak"
+	rm -rf "$q/lintgi"
+fi
+# lint notes a file that does not parse on stderr, still reports its lints, as the server does, and keeps its exit code.
+mkdir "$q/lintbroken"
+printf 'package lintbroken\n\nlower_ok :: 1\n' > "$q/lintbroken/ok.odin"
+printf 'package lintbroken\n\nlower_broken :: 1\n\nf :: proc( {\n' > "$q/lintbroken/broken.odin"
+expect 1 q-lint-unparsed-note "broken.odin: the file does not parse, its lints may be incomplete$" "$ODINLINT" lint "$q/lintbroken"
+expect 1 q-lint-unparsed-lints "broken.odin:3:1: .*lower_broken \\[naming\\]" "$ODINLINT" lint "$q/lintbroken"
+expect 0 q-lint-unparsed-exit "lower_broken" "$ODINLINT" lint "$q/lintbroken" --exit-zero
+expect 1 q-lint-unparsed-error-code "lower_broken" "$ODINLINT" lint "$q/lintbroken/broken.odin" --exit-zero --error naming
+rm -rf "$q/lintbroken"
+# The indexer's log lines, such as a file of an imported package that does not parse, stay off stderr.
+mkdir -p "$q/logq/z" "$q/logq/use"
+printf 'x := 1\n' > "$q/logq/z/bad.odin"
+printf 'package use\n\nimport "../z"\n\nmain :: proc() {\n\t_ = z.x\n}\n' > "$q/logq/use/u.odin"
+err="$("$ODINLINT" lint "$q/logq/use" 2>&1 >/dev/null || true)"
+if grep -q '\[ERROR\]' <<<"$err"; then echo "FAIL q-no-index-log: $err"; exit 1; fi
+echo "ok q-no-index-log"
+expect 1 q-check-multi "\[naming\]" "$ODINLINT" check "$q/lint" "$q/lint2"
+expect 1 q-check-lints "\[self-assignment\]" "$ODINLINT" check "$q/lint"
+
+mdir="$q/mod"
+mkdir "$mdir"
+echo '{}' > "$mdir/ols.json"
+cp "$dir/mod.orig" "$mdir/m.odin"
+if command -v git >/dev/null; then
+	git -C "$mdir" init -q
+	echo 'gen/' > "$mdir/.gitignore"
+	mkdir "$mdir/gen"
+	sed 's/^package mod/package gen/; /^main ::/,$d' "$mdir/m.odin" > "$mdir/gen/gen.odin"
+fi
+# A hidden directory, such as a snapshot fixture folder, is skipped as lint skips it.
+mkdir "$mdir/.snap"
+sed 's/^package mod/package snap/; /^main ::/,$d' "$mdir/m.odin" > "$mdir/.snap/snap.odin"
+rc=0
+"$ODINLINT" fix "$mdir" --dry-run > "$dir/modernize.out" || rc=$?
+[[ $rc == 0 ]] || { echo "FAIL q-fix-dry-run: exit $rc"; exit 1; }
+grep -q "m.odin:6:2: \[use-stdlib/contains\] Replace with slice.contains" "$dir/modernize.out" || { echo "FAIL q-fix-dry-run:"; cat "$dir/modernize.out"; exit 1; }
+echo "ok q-fix-dry-run"
+expect 0 q-fix-diff "^+++ b/m.odin" "$ODINLINT" fix "$mdir" --diff
+# The summary counts the fixes the list prints, not the one whole-file edit per file.
+fixes=$(grep -c "^/.*: \[" "$dir/modernize.out")
+[[ $fixes -gt 1 ]] || { echo "FAIL q-fix-diff-count: $fixes fixes"; exit 1; }
+expect 0 q-fix-diff-count "^modernize: $fixes edits in 1 file$" "$ODINLINT" fix "$mdir" --diff
+expect 0 q-fix-apply "^modernize: .* written" "$ODINLINT" --root "$mdir" fix
+grep -q "return slice.contains(s, x)" "$mdir/m.odin" && grep -q '^import "core:slice"' "$mdir/m.odin" && grep -q "for i in 0 ..< len(xs)" "$mdir/m.odin" || { echo "FAIL q-fix-apply"; exit 1; }
+odin check "$mdir" -no-entry-point
+echo "ok q-fix-apply check"
+if [[ -d "$mdir/gen" ]]; then
+	grep -q "for e in s" "$mdir/gen/gen.odin" && ! grep -q "gen.odin" "$dir/modernize.out" || { echo "FAIL q-fix touched a gitignored file"; exit 1; }
+	echo "ok q-fix-gitignored"
+fi
+grep -q "for e in s" "$mdir/.snap/snap.odin" && ! grep -q "snap.odin" "$dir/modernize.out" || { echo "FAIL q-fix touched a hidden directory"; exit 1; }
+echo "ok q-fix-hidden"
+expect 3 q-fix-clean "" "$ODINLINT" --root "$mdir" fix --dry-run
+mkdir "$q/mig"
+cat > "$q/mig/m.odin" <<'ODIN'
+package mig
+
+import "core:runtime"
+
+main :: proc() {
+	_ = runtime.Allocator{}
+	#partial switch info in type_info_of(int).variant {
+	case runtime.Type_Info_Integer:
+		_ = info.signed
+	}
+}
+ODIN
+expect 0 q-fix-migration "^modernize: .* written" "$ODINLINT" --root "$q/mig" fix --rule migration
+grep -q '^import "base:runtime"' "$q/mig/m.odin" || { echo "FAIL q-fix-migration"; cat "$q/mig/m.odin"; exit 1; }
+grep -q 'case ^runtime.Type_Info_Integer:' "$q/mig/m.odin" || { echo "FAIL q-fix-type-info"; cat "$q/mig/m.odin"; exit 1; }
+odin check "$q/mig"
+echo "ok q-fix-migration check"
+mkdir "$q/rec"
+cat > "$q/rec/ols.json" <<'JSON'
+{"modernize_recipes": [
+	{"name": "is-empty", "match": "len($s) == 0", "replace": "slice.is_empty($s)", "imports": ["core:slice"], "where": [{"var": "s", "kind": "slice"}]},
+	{"name": "broken", "match": "f($x)", "replace": "g($y)"}
+]}
+JSON
+cat > "$q/rec/m.odin" <<'ODIN'
+package rec
+
+import "core:fmt"
+
+main :: proc() {
+	xs := []int{1}
+	d: [dynamic]int
+	fmt.println(len(xs) == 0, len(d) == 0)
+}
+ODIN
+expect 0 q-fix-recipe-list "^recipe/is-empty	recipe	default" "$ODINLINT" --root "$q/rec" fix --list
+"$ODINLINT" --root "$q/rec" fix --rule recipe > "$dir/recipe.out" 2> "$dir/recipe.err" || { echo "FAIL q-fix-recipe"; cat "$dir/recipe.out" "$dir/recipe.err"; exit 1; }
+grep -q "recipe broken: replace uses \$y, which match does not bind; skipped" "$dir/recipe.err" || { echo "FAIL q-fix-recipe error:"; cat "$dir/recipe.err"; exit 1; }
+grep -q "fmt.println(slice.is_empty(xs), len(d) == 0)" "$q/rec/m.odin" && grep -q '^import "core:slice"' "$q/rec/m.odin" || { echo "FAIL q-fix-recipe"; cat "$q/rec/m.odin"; exit 1; }
+odin check "$q/rec"
+echo "ok q-fix-recipe check"
+# --help with any command prints the usage on stdout and exits 0, instead of reading --help as a path.
+expect 0 q-fix-help "^usage: odinlint" "$ODINLINT" fix --help
+
+# The checker command line. A repeated flag in checker_args no longer blanks the diagnostics, and a check
+# that cannot run exits 2.
+mkdir "$q/dupe"
+printf 'package dupe\n\nf :: proc() {\n\tx: int = "s"\n\t_ = x\n}\n' > "$q/dupe/d.odin"
+echo '{"checker_args": "-no-entry-point"}' > "$q/ols.json"
+expect 1 q-dupe-flag-reports-the-error "d.odin:4:11: error: Cannot convert" "$ODINLINT" check "$q/dupe"
+# The skip list also holds each path with symlinks resolved, since the CLI resolves its paths (/var on macOS).
+echo '{"checker_skip_packages": ["'"$q/dupe"'"]}' > "$q/ols.json"
+expect 0 q-check-skipped-package "" "$ODINLINT" check "$q/dupe"
+echo '{"odin_command": "/nonexistent/odin"}' > "$q/ols.json"
+expect 2 q-check-without-odin "^error: \`odin check\` could not start" "$ODINLINT" check "$q/dupe"
+echo '{}' > "$q/ols.json"
+rm -rf "$q/dupe"
+# The gate of fix asks odin for every error, so the set does not change between runs.
+mkdir "$q/many"
+{
+	printf 'package many\n\nf :: proc(x: int) {\n\tif (x > 0) {}\n}\n'
+	for i in $(seq 1 60); do printf 'g_%d :: proc() { missing_%d() }\n' "$i" "$i"; done
+} > "$q/many/many.odin"
+cp "$q/many/many.odin" "$q/many.orig"
+for run in 1 2 3 4 5; do
+	cp "$q/many.orig" "$q/many/many.odin"
+	expect 0 "q-gate-stable-over-the-error-limit-$run" "" "$ODINLINT" fix "$q/many"
+done
+rm -rf "$q/many" "$q/many.orig"
+# A missing trailing comma is a Syntax Error under -vet-style and hides every type error of the package,
+# so the check reruns without the style flags and keeps the comma as a warning.
+mkdir "$q/sty"
+printf 'package sty\n\nS :: struct {\n\ta: int,\n}\n\nf :: proc() {\n\ts := S{\n\t\ta = 1\n\t}\n\tx: int = "s"\n\t_, _ = s, x\n}\n' > "$q/sty/s.odin"
+expect 1 q-style-syntax-error-is-a-warning "s.odin:9:8: warning: Syntax Error: Expected a comma" "$ODINLINT" check "$q/sty"
+expect 1 q-style-rerun-reports-the-type-error "s.odin:11:11: error: Cannot convert" "$ODINLINT" check "$q/sty"
+# The rerun without the style flags crashes once and runs again.
+printf '#!/usr/bin/env bash\nif [[ "$1" == check && " $* " != *" -vet-style "* && ! -e "%s" ]]; then touch "%s"; kill -SEGV $$; fi\nexec odin "$@"\n' "$q/sty.crashed" "$q/sty.crashed" > "$q/sty-odin"
+chmod +x "$q/sty-odin"
+echo '{"odin_command": "'"$q/sty-odin"'"}' > "$q/ols.json"
+expect 1 q-style-rerun-restarts-after-a-crash "s.odin:11:11: error: Cannot convert" "$ODINLINT" check "$q/sty"
+[[ -e "$q/sty.crashed" ]] || { echo "FAIL q-style-rerun-restarts-after-a-crash never crashed"; exit 1; }
+echo '{}' > "$q/ols.json"
+rm -rf "$q/sty" "$q/sty-odin" "$q/sty.crashed"
+# The second check after the write covers every package. fix edits packages a and c, which do not
+# import each other. c already reports `Undeclared name: one`, and the fake odin reports the same message in a
+# once its edit is written: always, or with `once` only on the first check that sees the edit.
+mkdir -p "$q/mp/a" "$q/mp/c"
+for p in a c; do
+	printf 'package %s\n\nf :: proc(x: int) {\n\tif (x > 0) {}\n}\n' "$p" > "$q/mp/$p/$p.odin"
+	cp "$q/mp/$p/$p.odin" "$q/mp.$p.orig"
+done
+mp_odin() {
+	cat > "$q/mp-odin" <<SH
+#!/usr/bin/env bash
+[[ "\$1" == check ]] || exec odin "\$@"
+case "\$2" in
+*/a)
+	grep -q 'if (x' "\$2/a.odin" && exit 0
+	if [[ "$1" == once ]]; then [[ -e "$q/mp.seen" ]] && exit 0; touch "$q/mp.seen"; fi;;
+*/c) ;;
+*) exit 0;;
+esac
+printf '{"error_count":1,"errors":[{"type":"error","pos":{"file":"%s/%s.odin","offset":0,"line":4,"column":2,"end_column":3},"msgs":["Undeclared name: one"]}]}' "\$2" "\$(basename "\$2")"
+exit 1
+SH
+	chmod +x "$q/mp-odin"
+	rm -f "$q/mp.seen"
+}
+echo '{"odin_command": "'"$q/mp-odin"'"}' > "$q/ols.json"
+mp_odin always
+expect 4 q-gate-second-run-sees-a-new-copy-of-an-existing-error "" "$ODINLINT" fix "$q/mp"
+cmp -s "$q/mp/a/a.odin" "$q/mp.a.orig" && cmp -s "$q/mp/c/c.odin" "$q/mp.c.orig" || { echo "FAIL q-gate-second-run-sees-a-new-copy-of-an-existing-error is not rolled back byte for byte"; exit 1; }
+mp_odin once
+expect 0 q-gate-second-run-drops-a-one-off-copy "" "$ODINLINT" fix "$q/mp"
+! grep -q 'if (x' "$q/mp/a/a.odin" || { echo "FAIL q-gate-second-run-drops-a-one-off-copy did not write the edit"; exit 1; }
+echo '{}' > "$q/ols.json"
+rm -rf "$q/mp" "$q/mp.a.orig" "$q/mp.c.orig" "$q/mp-odin" "$q/mp.seen"
+# A quoted checker_args value keeps its space.
+mkdir -p "$q/sp/my lib/lib" "$q/sp/use"
+printf 'package lib\n\nV :: 3\n' > "$q/sp/my lib/lib/l.odin"
+printf 'package use\n\nimport "x:lib"\n\nf :: proc() -> int {\n\treturn lib.V\n}\n' > "$q/sp/use/u.odin"
+echo '{"checker_args": "-collection:x=\"'"$q"'/sp/my lib\""}' > "$q/ols.json"
+expect_not 0 q-checker-args-quoted-space "error" "$ODINLINT" check "$q/sp/use"
+rm -rf "$q/sp"
+echo '{}' > "$q/ols.json"
+
+# Path arguments, the workspace root and check without an argument.
+mkdir -p "$q/cli/pkg" "$q/cli/other" "$q/cli/empty" "$q/cli/none"
+echo '{}' > "$q/cli/ols.json"
+printf 'package pkg\n\nhelper :: proc() {}\n\nuse_a :: proc() { helper() }\n\nOne :: struct {\n\tx: int,\n}\n\nzed :: proc() {}\n\nalpha :: proc() {}\n' > "$q/cli/pkg/a.odin"
+printf 'package pkg\n\nuse_b :: proc() { helper() }\n' > "$q/cli/pkg/b.odin"
+printf 'package other\n\nimport "core:testing"\n\n@(test)\nnamed :: proc(t: ^testing.T) {}\n\nx: int = "s"\n' > "$q/cli/other/o_test.odin"
+echo '{}' > "$q/cli/none/ols.json"
+# check without an argument covers every package below the root, and exits 1 on an error.
+expect 1 q-check-root "other/o_test.odin:8:10: error:" sh -c "cd \"$q/cli\" && \"$ODINLINT\" check"
+expect 2 q-check-empty-dir "^error: no package in .*cli/empty$" "$ODINLINT" check "$q/cli/empty"
+expect 2 q-check-no-package "^error: no package in .*cli/none$" sh -c "cd \"$q/cli/none\" && \"$ODINLINT\" check"
+# In a directory with .odin files it covers that package alone; with no ols.json and no package it is an error.
+expect_not 0 q-check-cwd-package-only "o_test" sh -c "cd \"$q/cli/pkg\" && \"$ODINLINT\" check"
+mkdir "$dir.bare"
+expect 2 q-check-no-ols-json "^error: no package in .*\.bare$" sh -c "cd \"$dir.bare\" && \"$ODINLINT\" check"
+rmdir "$dir.bare"
+expect 0 q-check-clean-exit "" "$ODINLINT" check "$q/cli/pkg"

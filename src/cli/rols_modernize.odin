@@ -68,7 +68,7 @@ modernize :: proc(paths: []string, root: string, options: Modernize_Options) -> 
 	}
 	selected, unknown, ok := server.modernize_select(tokens, &common.config, context.allocator)
 	if !ok {
-		fmt.eprintfln("unknown rule or family %q; `ols query modernize --list` prints them", unknown)
+		fmt.eprintfln("unknown rule or family %q; `odinlint fix --list` prints them", unknown)
 		return 2
 	}
 

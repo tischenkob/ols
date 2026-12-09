@@ -8,7 +8,7 @@ import "core:strings"
 
 // Rewrites from deprecated or removed Odin forms to the forms of the current compiler. Every
 // default rule turns code the compiler warns about or rejects into the current spelling with the
-// same meaning. They run only from `ols query modernize` and have no editor diagnostic.
+// same meaning. They run only from `odinlint fix` and have no editor diagnostic.
 @(private = "package")
 migration_rules := [?]Modernize_Rule {
 	{"base-imports", "migration", true},

@@ -576,7 +576,7 @@
 		},
 		"modernize_recipes": {
 			"type": "array",
-			"description": "User rewrite rules that `ols query modernize` runs as rule recipe/<name>. $name in match and replace is a metavariable.",
+			"description": "User rewrite rules that `odinlint fix` runs as rule recipe/<name>. $name in match and replace is a metavariable.",
 			"items": {
 				"type": "object",
 				"properties": {
@@ -805,14 +805,14 @@
 			"items": {
 				"type": "string"
 			},
-			"description": "Odin targets that the compile gate of `ols query ... --apply` always checks besides the current one and the targets the touched files need, such as `windows_amd64`, or a bare OS name for its default architecture."
+			"description": "Odin targets that the compile gate of `ols query ... --apply` and `odinlint fix` always checks besides the current one and the targets the touched files need, such as `windows_amd64`, or a bare OS name for its default architecture."
 		},
 		"checker_variants": {
 			"type": "array",
 			"items": {
 				"type": "string"
 			},
-			"description": "Extra checker arguments, such as `-define:SIM=true`, for one more check of the compile gate of `ols query ... --apply` on the current target each."
+			"description": "Extra checker arguments, such as `-define:SIM=true`, for one more check of the compile gate of `ols query ... --apply` and `odinlint fix` on the current target each."
 		},
 		"checker_skip_packages": {
 			"type": "array",

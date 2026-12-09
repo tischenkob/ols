@@ -2,7 +2,7 @@ package common
 
 import "core:strings"
 
-// One `modernize_recipes` entry of ols.json: `ols query modernize` rewrites code that matches
+// One `modernize_recipes` entry of ols.json: `odinlint fix` rewrites code that matches
 // `match` into `replace`. `$name` in either is a metavariable.
 Modernize_Recipe :: struct {
 	name:    string,

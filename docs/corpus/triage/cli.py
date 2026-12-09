@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-# Triage runner (build ./ols first; cases are written to $ROLS_TRIAGE_DIR, default /tmp/rols-triage): each case writes files into triage/<name>, runs one ols query and reports whether the bug reproduces.
+# Triage runner (build ./ols and ./odinlint first; cases are written to $ROLS_TRIAGE_DIR, default /tmp/rols-triage): each case writes files into triage/<name>, runs one ols query or odinlint command and reports whether the bug reproduces.
 import os, re, shutil, subprocess, sys
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
-T = os.environ.get("ROLS_TRIAGE_DIR", "/tmp/rols-triage"); OLS = os.path.join(REPO, "ols")
+T = os.environ.get("ROLS_TRIAGE_DIR", "/tmp/rols-triage"); OLS = os.path.join(REPO, "ols"); ODINLINT = os.path.join(REPO, "odinlint")
 env = dict(os.environ, OLS_BUILTIN_FOLDER=os.path.join(REPO, "builtin"))
 C = []
 def case(name, files, args, bug, cwd="", timeout=15, note=""):
@@ -69,7 +69,8 @@ for name, files, args, bug, cwd, to, note in C:
     outs = []
     for _ in range(runs):
         try:
-            r = subprocess.run([OLS, "query", *args], cwd=os.path.join(d, cwd), env=env, capture_output=True, text=True, timeout=to)
+            cmd = [ODINLINT, *args] if args[0] in ("check", "lint") else [OLS, "query", *args]
+            r = subprocess.run(cmd, cwd=os.path.join(d, cwd), env=env, capture_output=True, text=True, timeout=to)
             out = (r.stdout + r.stderr).replace(d + "/", "").replace("/private" + d + "/", "").strip() + ("" if r.returncode == 0 else f"\nexit={r.returncode}")
         except subprocess.TimeoutExpired:
             out = "TIMEOUT"

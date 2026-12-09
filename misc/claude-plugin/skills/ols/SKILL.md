@@ -1,6 +1,6 @@
 ---
 name: ols
-description: Navigate, refactor, check and test Odin code with the ols language server through the LSP tool and `ols query`. Use whenever reading or editing .odin files.
+description: Navigate, refactor, check and test Odin code with the ols language server through the LSP tool, `ols query` and `odinlint`. Use whenever reading or editing .odin files.
 ---
 
 # ols
@@ -20,8 +20,10 @@ Positions are `file:line:col`, 1-based, columns in bytes, in every input and out
 
 ## After every edit
 
-- `ols query check [DIR]` prints compiler errors and lints without building or running, and exits 1 when it prints an error. Without `DIR` it checks the cwd package, else the packages below the root that an `ols.json` defines. Fix everything it prints.
-- `ols query lint FILE` when the package does not compile yet.
+- `odinlint check [DIR]` prints compiler errors and lints without building or running. Without `DIR` it checks the cwd package, else the packages below the root that an `ols.json` defines. Fix everything it prints.
+- `odinlint lint FILE` when the package does not compile yet.
+- Both exit 0 when they print nothing, 1 on any finding, and 2 when the command is wrong or cannot run. `--exit-zero` exits 1 only on an error.
+- Keep a deliberate finding with `// ols:ignore CODE reason` on its line, or alone on the line above.
 
 ## Refactor with edits, not by hand
 
@@ -35,7 +37,7 @@ Positions are `file:line:col`, 1-based, columns in bytes, in every input and out
 - Without `--apply` they print a unified diff and change nothing. Read it before applying.
 - `--apply` writes every file or none. It runs `odin check` on the touched packages and restores every file when the edit adds an error.
 - Exit codes: 0 applied or previewed, 1 refused (each `error:` line says why), 2 usage, 3 nothing to change, 4 rolled back after new check errors.
-- `ols query modernize [DIR]` lists the exact idiom rewrites (simplifications, core library calls) for every file; `--diff` shows them, `--apply` writes them and adds the imports they need, checked and with the exit codes above. `--list` prints the rules; `--rule ID,…` picks rules or families, like `review` for the fixes that delete code.
+- `odinlint fix [DIR]` writes the exact idiom rewrites (simplifications, core library calls) for every file and adds the imports they need, checked and with the exit codes above. `--dry-run` lists them, `--diff` shows them. `--list` prints the rules; `--rule ID,…` picks rules or families, like `review` for the fixes that delete code.
 
 ## Tests
 

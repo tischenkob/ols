@@ -29,14 +29,9 @@ USAGE :: `usage: ols query <command> [--root DIR] [--json] [--help]
   rename-package DIR NEW [--apply [--no-check]]
                                            renames the package in DIR: its package clauses, the import paths
                                            and unaliased old.x qualifiers of every importer, and DIR itself
-  check   [DIR...]                         odin check errors plus lints, no build or run; run after every edit;
-                                           exits 1 on an error. Without DIR: the cwd package, else the packages
-                                           below the root that an ols.json defines
-  lint    FILE|DIR... [--fail-on CODE,...] lints only, works on code that does not compile; paths in order,
-                                           a DIR with every package below it, as check walks them; --fail-on
-                                           exits 1 when a listed code is reported
   tests   [DIR|FILE...]                    list @(test) procedures that odin test runs on this target; without
-                                           an argument as check does
+                                           an argument the cwd package, else the packages below the root that
+                                           an ols.json defines
   test    DIR [NAME,...]                   odin test with the collections and defines of ols.json; NAME is
                                            pkg.name or name, several separated by commas
   api     PKG [NAME]                       exported symbols of a package (a directory or core:strings), one per line;
@@ -52,11 +47,6 @@ USAGE :: `usage: ols query <command> [--root DIR] [--json] [--help]
   attr rename OLD NEW [DIR] [--apply [--no-check]]
                                            renames the attribute key OLD to NEW, keeping its value, in DIR or
                                            the workspace
-  modernize [PATH...] [--rule ID,...] [--list] [--diff] [--apply [--no-check]]
-                                           rewrites every file with the exact idiom rules, or the rules and
-                                           families --rule names, until nothing changes; without --diff or
-                                           --apply prints FILE:LINE:COL: [rule] title. PATH defaults to the
-                                           workspace. --diff and --apply work as for rename, exit codes included
 Output is one line per result, FILE:LINE:COL: TEXT; --json prints the LSP objects instead.
 Lines and columns are 1-based, columns in bytes, as odin check prints them.
 --root defaults to the nearest directory with an ols.json above the file, else the cwd.
@@ -70,6 +60,7 @@ file. rename-package writes the files first and renames DIR last; a rollback ren
 DIR is a directory or a collection path; --root defaults to the nearest ols.json above it, or the cwd.
 Refactor exit codes: 0 applied or previewed, 1 refused, 2 usage, 3 nothing to change, 4 rolled back
 after odin check reported new errors.
+Lints, odin check diagnostics and the modernize rules run through odinlint: odinlint --help.
 `
 
 // Line and column are 1-based, the column in bytes.
@@ -88,9 +79,7 @@ run :: proc(args: []string) -> int {
 	context.logger = log.nil_logger()
 
 	root, apply_title, order_text, move_to := "", "", "", ""
-	fail_on := ""
 	apply, check_edit, all := false, true, false
-	modernize_options: Modernize_Options
 	rest := make([dynamic]string, context.temp_allocator)
 
 	for i := 0; i < len(args); i += 1 {
@@ -108,12 +97,6 @@ run :: proc(args: []string) -> int {
 				return usage()
 			}
 			order_text = args[i]
-		case "--fail-on":
-			i += 1
-			if i == len(args) {
-				return usage()
-			}
-			fail_on = args[i]
 		case "--to":
 			i += 1
 			if i == len(args) {
@@ -130,16 +113,6 @@ run :: proc(args: []string) -> int {
 			all = true
 		case "--no-check":
 			check_edit = false
-		case "--rule":
-			i += 1
-			if i == len(args) {
-				return usage()
-			}
-			modernize_options.rules = args[i]
-		case "--list":
-			modernize_options.list = true
-		case "--diff":
-			modernize_options.diff = true
 		case "--apply":
 			apply = true
 			if len(rest) > 0 && rest[0] == "actions" && i + 1 < len(args) {
@@ -162,18 +135,13 @@ run :: proc(args: []string) -> int {
 		return usage()
 	}
 
-	if command == "modernize" {
-		modernize_options.apply, modernize_options.json, modernize_options.check = apply, json_output, check_edit
-		return modernize(rest_args, root, modernize_options)
-	}
-
 	if command == "attr" {
 		return attr(rest_args, root, all, apply, check_edit)
 	}
 
 	cwd := os.get_working_directory(context.temp_allocator) or_else "."
-	// Without an argument, check and tests cover the package in the cwd, else the packages of the root.
-	if len(rest_args) == 0 && (command == "check" || command == "tests") {
+	// Without an argument, tests covers the package in the cwd, else the packages of the root.
+	if len(rest_args) == 0 && command == "tests" {
 		cwd = absolute(cwd)
 		root_dir := root if root != "" else find_root(cwd)
 		setup(root_dir)
@@ -182,11 +150,11 @@ run :: proc(args: []string) -> int {
 		if !found {
 			return 1
 		}
-		return check(dirs) if command == "check" else tests(dirs)
+		return tests(dirs)
 	}
 
-	// check, lint and tests take several paths, test takes one; the root comes from the first path.
-	if command == "check" || command == "lint" || command == "tests" || command == "test" {
+	// tests takes several paths, test takes one; the root comes from the first path.
+	if command == "tests" || command == "test" {
 		if len(rest_args) == 0 {
 			return usage()
 		}
@@ -198,16 +166,10 @@ run :: proc(args: []string) -> int {
 		root_dir :=
 			root if root != "" else find_root(first if os.is_directory(first) else path.dir(first, context.temp_allocator))
 		setup(root_dir)
-		switch command {
-		case "check":
-			return check(targets)
-		case "lint":
-			return lint(targets, fail_on, root_dir)
-		case "tests":
+		if command == "tests" {
 			return tests(targets)
-		case:
-			return test(first, strings.join(rest_args[1:], ",", context.temp_allocator))
 		}
+		return test(first, strings.join(rest_args[1:], ",", context.temp_allocator))
 	}
 
 	if command == "api" || command == "find" {
@@ -236,6 +198,24 @@ run :: proc(args: []string) -> int {
 		}
 		// An unaliased import binds the directory name, so check errors name the package by it.
 		return run_edit(command, edit, apply, check_edit, warnings, {path.base(dir), rest_args[1]})
+	}
+
+	// An unknown command, such as the check, lint and modernize that moved to odinlint, is a usage error
+	// before its argument is read as a position.
+	switch command {
+	case "def",
+	     "refs",
+	     "impl",
+	     "callers",
+	     "callees",
+	     "hover",
+	     "symbols",
+	     "actions",
+	     "rename",
+	     "reorder-params",
+	     "move":
+	case:
+		return usage()
 	}
 
 	// rename takes TARGET NEW, every other command here one target; an extra argument is a usage error.
@@ -668,22 +648,6 @@ all_packages :: proc(targets: []string) -> bool {
 	return true
 }
 
-// Checks the package directories (or files) targets, prints the diagnostics and returns 1 when one has the
-// error severity, or when odin did not run to its JSON.
-check :: proc(targets: []string) -> int {
-	entries, ran := collect_check(targets)
-	if !ran {
-		return 1
-	}
-	print_entries(entries)
-	for entry in entries {
-		if entry.diagnostic.severity == .Error {
-			return 1
-		}
-	}
-	return 0
-}
-
 // The odin check diagnostics and the lints of targets, in temp memory. ran is false when a directory holds no
 // package, odin did not run to its JSON or a file could not be read; stderr names the cause.
 collect_check :: proc(targets: []string) -> (entries: []Entry, ran: bool) {
@@ -835,27 +799,6 @@ Call :: struct {
 	uri:        string,
 	range:      common.Range,
 	fromRanges: []common.Range,
-}
-
-// Lints each of targets in order, and a file that two targets share once. A directory covers the packages below
-// it that check walks. fail_on lists diagnostic codes, comma separated; any of them in the output makes the exit
-// code 1.
-lint :: proc(targets: []string, fail_on: string, root: string) -> int {
-	entries, ok := collect_lint(targets, root)
-	if !ok {
-		return 1
-	}
-	print_entries(entries, sorted = true)
-	if fail_on == "" {
-		return 0
-	}
-	codes := strings.split(fail_on, ",", context.temp_allocator)
-	for entry in entries {
-		if slice.contains(codes, entry.diagnostic.code) {
-			return 1
-		}
-	}
-	return 0
 }
 
 // The lints of targets on the heap, sorted by file and line within each target. ok is false when a directory

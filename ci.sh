@@ -34,8 +34,11 @@ echo "Building ols (./build.sh release)"
 echo "Building odinfmt (./odinfmt.sh)"
 ./odinfmt.sh "$@"
 
-# rols: fail the build on lint codes that must never appear in the server
-if ! lint_output=$(OLS_BUILTIN_FOLDER="$PWD/builtin" ./ols query lint src/server --fail-on range-map-lookup); then
+# rols: build odinlint and fail the build on lint codes that must never appear in the server
+echo "Building odinlint (./odinlint.sh)"
+./odinlint.sh "$@"
+
+if ! lint_output=$(OLS_BUILTIN_FOLDER="$PWD/builtin" ./odinlint lint src/server --exit-zero --error range-map-lookup); then
 	echo "Self-lint gate failed"
 	echo "$lint_output" | grep range-map-lookup
 	exit 1

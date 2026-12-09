@@ -24,6 +24,7 @@ Needs `odin` on PATH (repo tracks Odin master).
 ./build.sh single_test NAME     # one test; NAME is the proc name, package prefix optional, comma-separated for several
 ./odinfmt.sh                    # build ./odinfmt
 ./odinlint.sh                   # build ./odinlint
+./odinlint check [DIR...]       # odin check errors plus lints; odinlint lint FILE|DIR... and odinlint fix [PATH...] too
 tools/odinfmt/tests.sh          # formatter snapshot tests (separate suite)
 ./install.sh                    # install ~/.local/bin/ols (wrapper sets OLS_BUILTIN_FOLDER, execs ols-bin), ~/.local/bin/odinfmt and ~/.local/bin/odinlint
 ```
@@ -62,4 +63,4 @@ Code action: a new `src/server/rols_action_<name>.odin` with `#+private file`, o
 
 Test: `tests/rols_<feature>_test.odin` using `src/testing`. A `Source` has `main` with a `{*}` cursor or `{[ … ]}` selection, optional extra `files` and `packages`, and `config` to enable the flag. Assert with the matching `expect_*` proc (`expect_action_applied`, `expect_hover`, `expect_lint_diagnostics`, …). To assert where an action is offered, mark the span with `{<` … `>}` and call `expect_action_reach`, which tries every cursor in it. `./build.sh test -define:ROLS_REACH_SWEEP=true` also probes the whole token under the cursor of every action test and prints each miss as a `REACH` line. Over real files, `python3 tools/action_reach.py DIR` probes cursors, word selections and line ends. Multi-package tests set `collections = {"core" = "test"}` and inline a `BUILTINS` string because the harness has no runtime package.
 
-CLI: `src/cli/rols_cli.odin` builds the workspace in-process and calls the same `server.get_*` procs as the LSP handlers. Refactor commands pass their `WorkspaceEdit` to `run_edit` in `src/cli/rols_apply.odin`, which prints a diff on a dry run and, with `--apply`, checks, writes, re-checks and rolls back on new errors. README "Command line queries" holds the contract and exit codes.
+CLI: `src/cli/rols_cli.odin` builds the workspace in-process and calls the same `server.get_*` procs as the LSP handlers. Refactor commands pass their `WorkspaceEdit` to `run_edit` in `src/cli/rols_apply.odin`, which prints a diff on a dry run and, with `--apply`, checks, writes, re-checks and rolls back on new errors. README "Command line queries" holds the contract and exit codes. `odinlint` (`tools/odinlint/main.odin`) calls `odinlint_main` in `src/cli/rols_odinlint.odin`, which runs `check` and `lint` through `collect_check` and `collect_lint` in `rols_cli.odin` and `fix` through `modernize` in `rols_modernize.odin`; README "odinlint" holds its contract and exit codes.
