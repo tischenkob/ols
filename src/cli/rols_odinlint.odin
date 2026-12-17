@@ -184,7 +184,7 @@ odinlint_main :: proc(args: []string, version: string) -> int {
 	entries: []Entry
 	ran: bool
 	if command == "check" {
-		entries, ran = collect_check(targets)
+		entries, ran = collect_check(targets, root_dir)
 	} else {
 		entries, ran = collect_lint(targets, root_dir)
 	}

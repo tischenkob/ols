@@ -191,6 +191,15 @@ expect 0 check-cwd "^$" sh -c "cd \"$dir/clean\" && \"$ODINLINT\" check"
 expect 2 check-no-package "^error: no package in .*none$" "$ODINLINT" check "$dir/none"
 # odin is not on this PATH, so check cannot run.
 expect 2 check-without-odin "^error: \`odin check\` could not start" env PATH=/nonexistent "$ODINLINT" check "$dir/clean"
+# An imported package outside the root reports its errors but not its warnings.
+mkdir -p "$dir/scope/proj" "$dir/scope/dep"
+echo '{}' > "$dir/scope/proj/ols.json"
+printf 'package proj\n\nimport "../dep"\n\nmain :: proc() {\n\t_ = dep.f()\n}\n' > "$dir/scope/proj/p.odin"
+printf 'package dep\n\nf :: proc() -> int {\n\tx := 1\n\tif true {\n\t\tx := 2\n\t\t_ = x\n\t}\n\treturn x\n}\n' > "$dir/scope/dep/d.odin"
+expect_not 0 check-outside-root-drops-warnings "dep/d.odin" "$ODINLINT" check "$dir/scope/proj"
+printf 'package dep\n\nf :: proc() -> int {\n\treturn "s"\n}\n' > "$dir/scope/dep/d.odin"
+expect 1 check-outside-root-keeps-errors "dep/d.odin:4:9: error:" "$ODINLINT" check "$dir/scope/proj"
+rm -rf "$dir/scope"
 
 # SARIF: one warning, one --error-promoted lint and compiler errors, whose rule ids the driver lists, at relative paths.
 got=0

@@ -648,9 +648,10 @@ all_packages :: proc(targets: []string) -> bool {
 	return true
 }
 
-// The odin check diagnostics and the lints of targets, in temp memory. ran is false when a directory holds no
-// package, odin did not run to its JSON or a file could not be read; stderr names the cause.
-collect_check :: proc(targets: []string) -> (entries: []Entry, ran: bool) {
+// The odin check diagnostics and the lints of targets, in temp memory. A file outside root keeps only its errors.
+// ran is false when a directory holds no package, odin did not run to its JSON or a file could not be read; stderr
+// names the cause.
+collect_check :: proc(targets: []string, root: string) -> (entries: []Entry, ran: bool) {
 	if !all_packages(targets) {
 		return
 	}
@@ -675,8 +676,12 @@ collect_check :: proc(targets: []string) -> (entries: []Entry, ran: bool) {
 	}
 
 	found := make([dynamic]Entry, context.temp_allocator)
+	// odin vets the imported packages too; outside root only their errors count, so a broken build still fails.
+	root_prefix := strings.concatenate({strings.trim_right(root, "/"), "/"}, context.temp_allocator)
 	for uri, diagnostics in server.get_merged_diagnostics() {
+		outside := !strings.has_prefix(common.uri_to_path(uri, context.temp_allocator), root_prefix)
 		for diagnostic in diagnostics {
+			if outside && diagnostic.severity != .Error do continue
 			append(&found, Entry{uri, diagnostic})
 		}
 	}
