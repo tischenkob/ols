@@ -485,3 +485,34 @@ nested_embedded_pointer :: proc(t: ^T) {
 
 	test.expect_lint_diagnostics(t, &source, {{8, "dead-store"}, {14, "dead-store"}})
 }
+
+@(test)
+lint_handle_map_copy_write :: proc(t: ^testing.T) {
+	source := test.Source {
+		main = `package test
+
+Entity :: struct { flash: int }
+Map :: struct($T: typeid) {}
+Iterator :: struct($M: typeid) { m: ^M }
+
+iterate :: proc{items, other}
+items :: proc(it: ^$I/Iterator($M/Map($T))) -> (^T, int, bool) { return nil, 0, false }
+Other :: struct($T: typeid) {}
+other :: proc(it: ^$I/Iterator($M/Other($T))) -> (^T, int, bool) { return nil, 0, false }
+values :: proc() -> (Entity, int, bool) { return {}, 0, false }
+
+update :: proc() {
+	it: Iterator(Map(Entity))
+	for e, _ in iterate(&it) {
+		e.flash = 1
+	}
+	for e, _ in values() {
+		e.flash = 1
+	}
+}
+`,
+		config = {enable_lint_dead_store = true},
+	}
+
+	test.expect_lint_diagnostics(t, &source, {{18, "unused-copy-write"}})
+}

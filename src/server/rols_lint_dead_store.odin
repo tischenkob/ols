@@ -319,9 +319,11 @@ copy_write :: proc(ctx: ^LintContext, stmts: []^ast.Stmt, from: int, name: ^ast.
 		if mentions(stmts[j], name.name) do return
 	}
 
-	// `p := &arr[i]` writes through, so a pointer is never a lost copy.
-	if resolved, ok := lint_symbols(ctx)[uintptr(last)];
-	   ok && !resolved.is_unresolved && resolved.symbol.pointers > 0 {
+	// An unresolved iterator may yield pointers. Only report a loop variable known to be a value.
+	resolved, ok := lint_symbols(ctx)[uintptr(last)]
+	if !ok || resolved.is_unresolved {
+		if from == -1 do return
+	} else if resolved.symbol.pointers > 0 {
 		return
 	}
 
