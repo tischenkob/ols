@@ -662,6 +662,15 @@ lint_rules := [?]Lint_Rule {
 		example = "p := Point{z = 1}",
 	},
 	{
+		code = "unused-suppression",
+		family = "suppression",
+		config_key = "enable_lint_suppression",
+		severity = .Hint,
+		fixable = false,
+		summary = "An enabled lint has no finding on the line its suppression targets.",
+		example = "f :: proc() {\n\tx := 1 // ols:ignore self-assignment\n\t_ = x\n}",
+	},
+	{
 		code = "redundant-partial",
 		family = "switch",
 		config_key = "enable_lint_switch",

@@ -767,7 +767,7 @@
 		},
 		"enable_lint_suppression": {
 			"type": "boolean",
-			"description": "Honour '// ols:ignore CODE[,CODE…] [reason]' comments, which drop the named lint findings on their own line or, alone on a line, on the next line. Compiler diagnostics are not affected.",
+			"description": "Honour '// ols:ignore CODE[,CODE…] [reason]' comments, which suppress the named lint findings on the comment's own line or, when the comment stands alone, on the next line. Report an unused-suppression hint when an enabled document lint has no finding on the targeted line. Compiler diagnostics are not affected.",
 			"default": true
 		},
 		"enable_lint_redundant_type_assertion": {

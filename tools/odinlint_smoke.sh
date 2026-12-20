@@ -59,7 +59,7 @@ main :: proc() {
 	a = a // ols:ignore self-assignment the smoke test keeps it
 	// ols:ignore self-assignment
 	a = a
-	b := 2
+	b := 2 // ols:ignore self-assignment
 	b = b
 }
 ODIN
@@ -178,6 +178,8 @@ expect 0 exit-zero-error-filtered "\[naming\]" "$ODINLINT" lint "$dir/lint" --ex
 
 expect 1 ols-ignore "i.odin:9:2: .*\[self-assignment\]" "$ODINLINT" lint "$dir/ignore"
 expect_not 1 ols-ignore-silences "i.odin:[57]:" "$ODINLINT" lint "$dir/ignore"
+expect 0 ols-ignore-unused "i.odin:8:23: hint: .*\[unused-suppression\]" "$ODINLINT" lint "$dir/ignore" --select unused-suppression --exit-zero
+expect_not 0 ols-ignore-unused-keeps-real-suppressions "i.odin:[579]:" "$ODINLINT" lint "$dir/ignore" --select unused-suppression --ignore self-assignment --exit-zero
 
 expect 1 check "bad.odin:3:10: error:" "$ODINLINT" check "$dir/bad"
 expect 1 check-lints "bad.odin:7:2: .*\[self-assignment\]" "$ODINLINT" check "$dir/bad"

@@ -68,7 +68,7 @@ f :: proc() {
 	x = x // ols:ignore float-equality
 }
 `)
-	test.expect_lint_diagnostics(t, &source, {{4, "self-assignment"}})
+	test.expect_lint_diagnostics(t, &source, {{4, "self-assignment"}, {4, "unused-suppression"}})
 }
 
 @(test)
@@ -111,7 +111,109 @@ f :: proc() {
 	x = x
 }
 `)
-	test.expect_lint_diagnostics(t, &source, {{4, "self-assignment"}})
+	test.expect_lint_diagnostics(t, &source, {{4, "self-assignment"}, {3, "unused-suppression"}})
+}
+
+@(test)
+lint_suppress_unused_codes :: proc(t: ^testing.T) {
+	source := suppress_source(`package test
+
+f :: proc() {
+	x := 1 // ols:ignore self-assignment,self-assignment
+	// ols:ignore self-assignment,float-equality,float-equality with a reason
+	x = x
+	_ = x
+}
+`)
+	test.expect_lint_diagnostics(
+		t,
+		&source,
+		{{3, "unused-suppression"}, {4, "unused-suppression"}},
+		{"Suppression for self-assignment is unused", "Suppression for float-equality is unused"},
+	)
+}
+
+@(test)
+lint_suppress_unevaluated_codes :: proc(t: ^testing.T) {
+	source := suppress_source(`package test
+
+f :: proc() {
+	x := 1 // ols:ignore unknown,unused-suppression,Unused,unused-declaration,duplicate-enum-value
+	when false {
+		_ = x // ols:ignore float-equality,self-assignment
+	}
+	_ = x
+}
+`)
+	source.config.enable_unused_imports_reporting = true
+	source.config.enable_lint_unused_declaration = true
+	test.expect_lint_diagnostics(t, &source, {})
+}
+
+@(test)
+lint_suppress_unused_hint :: proc(t: ^testing.T) {
+	source := suppress_source(`package test
+x :: 1 // ols:ignore self-assignment,unused-suppression
+`)
+	test.expect_lint_diagnostics(t, &source, {})
+}
+
+@(test)
+lint_suppress_unused_flag_off :: proc(t: ^testing.T) {
+	source := suppress_source(`package test
+x :: 1 // ols:ignore self-assignment
+`, suppression = false)
+	test.expect_lint_diagnostics(t, &source, {})
+}
+
+@(test)
+lint_suppress_unused_ignored_file :: proc(t: ^testing.T) {
+	source := suppress_source(`#+build ignore
+package test
+x :: 1 // ols:ignore self-assignment
+`)
+	test.expect_lint_diagnostics(t, &source, {})
+}
+
+@(test)
+lint_suppress_unused_parse_error :: proc(t: ^testing.T) {
+	source := suppress_source(`package test
+x :: 1 // ols:ignore self-assignment
+f :: proc() {
+	y :=
+}
+`)
+	test.expect_lint_diagnostics(t, &source, {})
+}
+
+@(test)
+lint_suppress_unused_unresolved :: proc(t: ^testing.T) {
+	source := suppress_source(`package test
+
+f :: proc() -> bool {
+	return missing == 0.1 // ols:ignore float-equality
+}
+`)
+	test.expect_lint_diagnostics(t, &source, {})
+}
+
+@(test)
+lint_suppress_unused_excluded_file :: proc(t: ^testing.T) {
+	build_tag :: "#+build windows\n" when ODIN_OS != .Windows else "#+build linux\n"
+	source := suppress_source(build_tag + `package test
+x :: 1 // ols:ignore self-assignment
+`)
+	test.expect_lint_diagnostics(t, &source, {})
+}
+
+@(test)
+lint_suppress_unused_dangling :: proc(t: ^testing.T) {
+	body :: "package test\n\n// ols:ignore self-assignment"
+	bodies := []string{body, body + "\n"}
+	for text in bodies {
+		source := suppress_source(text)
+		test.expect_lint_diagnostics(t, &source, {})
+	}
 }
 
 @(test)

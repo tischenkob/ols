@@ -237,13 +237,15 @@ resolving_lints := [?]proc(_: ^LintContext, _: ^ast.Node, _: ^[dynamic]Diagnosti
 	lint_pure_call,
 }
 
-@(private = "file")
+@(private = "package")
 Walker :: struct {
-	ctx:      LintContext,
-	diags:    [dynamic]Diagnostic,
+	ctx:                LintContext,
+	diags:              [dynamic]Diagnostic,
 	// rols: resolution-dependent lints skip code in `when` branches that the host does not build.
-	when_env: When_Env,
-	inactive: int,
+	when_env:           When_Env,
+	inactive:           int,
+	audit_suppressions: bool,
+	inactive_lines:     [dynamic][2]int,
 }
 
 // How the host builds a document: a `#+build ignore` file is built nowhere, and a file whose build tags or name
@@ -310,6 +312,9 @@ when_branches :: proc(env: ^When_Env, stmt: ^ast.When_Stmt) -> []When_Branch {
 walk_when_branches :: proc(visitor: ^ast.Visitor, w: ^Walker, stmt: ^ast.When_Stmt) {
 	for branch in when_branches(&w.when_env, stmt) {
 		if branch.cond != nil do ast.walk(visitor, branch.cond)
+		if w.audit_suppressions && w.inactive == 0 && !branch.active && branch.body != nil {
+			append(&w.inactive_lines, {branch.body.pos.line - 1, branch.body.end.line})
+		}
 		if !branch.active do w.inactive += 1
 		ast.walk(visitor, branch.body)
 		if !branch.active do w.inactive -= 1
@@ -319,7 +324,12 @@ walk_when_branches :: proc(visitor: ^ast.Visitor, w: ^Walker, stmt: ^ast.When_St
 // One AST walk; every lint sees every node and checks its own config key. files, when given, stands in for the
 // files of the package.
 @(private = "file")
-walk_lints :: proc(document: ^Document, config: ^common.Config, files: []Package_File) -> ^Walker {
+walk_lints :: proc(
+	document: ^Document,
+	config: ^common.Config,
+	files: []Package_File,
+	audit_suppressions := false,
+) -> ^Walker {
 	// In temp memory, since the context points into the walker.
 	w := new(Walker, context.temp_allocator)
 	w^ = {
@@ -332,6 +342,7 @@ walk_lints :: proc(document: ^Document, config: ^common.Config, files: []Package
 			files = files,
 		},
 		diags = make([dynamic]Diagnostic, context.temp_allocator),
+		audit_suppressions = audit_suppressions,
 	}
 	// rols: nothing in a `#+build ignore` file is built, so nothing in it is linted. A file the host does not build
 	// is treated like an inactive branch (see `document_build`): a name there can still resolve to a declaration that
@@ -339,6 +350,7 @@ walk_lints :: proc(document: ^Document, config: ^common.Config, files: []Package
 	ignored, excluded := document_build(document)
 	if ignored do return w
 	if excluded do w.inactive = 1
+	if audit_suppressions do w.inactive_lines = make([dynamic][2]int, context.temp_allocator)
 	w.when_env = make_when_env(document)
 	w.ctx.ast_context = &w.when_env.ast_context
 	w.ctx.when_env = &w.when_env
@@ -416,7 +428,8 @@ keep_comments :: proc(document: ^Document, fixes: []Lint_Fix) -> []Lint_Fix {
 }
 
 lint_document :: proc(document: ^Document, config: ^common.Config, files: []Package_File = {}) -> []Diagnostic {
-	w := walk_lints(document, config, files)
+	audit := config.enable_lint_suppression && document.ast.syntax_error_count == 0 && len(document.ast.comments) > 0
+	w := walk_lints(document, config, files, audit)
 	if parser.parse_file_tags(document.ast, context.temp_allocator).ignore {
 		return filter_suppressed(&document.ast, w.diags[:], config)
 	}
@@ -454,7 +467,7 @@ lint_document :: proc(document: ^Document, config: ^common.Config, files: []Pack
 			)
 		}
 	}
-	return filter_suppressed(&document.ast, w.diags[:], config)
+	return suppress_document_lints(w)
 }
 
 run_lints :: proc(document: ^Document, config: ^common.Config) {
@@ -1116,7 +1129,7 @@ inactive_spans :: proc(ctx: ^LintContext) -> [][2]int {
 	return spans[:]
 }
 
-@(private = "file")
+@(private = "package")
 in_spans :: proc(spans: [][2]int, offset: int) -> bool {
 	for span in spans do if span[0] <= offset && offset < span[1] do return true
 	return false

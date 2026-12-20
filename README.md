@@ -382,7 +382,7 @@ Options:
 
 - `enable_lint_duplicate_values`: Report repeated explicit integer values in enums and repeated members in bit-set literals. Odin permits enum aliases. Defaults to false.
 
-- `enable_lint_suppression`: Honour `// ols:ignore CODE[,CODE…] [reason]` comments, which drop the named lint findings on their own line or, alone on a line, on the next line. Compiler diagnostics are not affected. Defaults to true.
+- `enable_lint_suppression`: Honour `// ols:ignore CODE[,CODE…] [reason]` comments. Report an `unused-suppression` hint when an enabled document lint has no finding on the line its comment targets. Defaults to true.
 
   To suppress one finding, write `// ols:ignore CODE` at the end of its line, or alone on the line above it, such as `// ols:ignore self-assignment reason`. Commas separate several codes, and the text after the codes is a free reason. The comment names codes only, not families, and a comment without a code suppresses nothing. It covers the rols lints, `Unused` imports and `unused-declaration`, but not `odin check` or `-vet` diagnostics.
 
