@@ -360,3 +360,64 @@ f :: proc(xs: []int) -> int {
 
 	test.expect_lint_diagnostics(t, &source, {{5, "empty-body"}})
 }
+
+@(test)
+lint_suspicious_assignments :: proc(t: ^testing.T) {
+	main :: `package test
+
+Node :: struct {next: ^Node, a, b: int}
+
+f :: proc(x, y: ^int, pair: ^Node, xs: []int, next: proc() -> int) {
+	a, b := 1, 2
+	a = b
+	b = a
+	x^ = y^
+	y^ = x^
+	switch a {
+	case 1:
+		pair.a = pair.b
+		pair.b = pair.a
+	}
+	a += a + 1
+	pair.a &= pair.a & b
+	a += 1
+	a += b + 1
+	a *= a
+	a, b = b, a
+	tmp := a
+	a = b
+	b = tmp
+	a = b
+	_ = a
+	b = a
+	xs[next()] = b
+	b = xs[next()]
+	xs[next()] += xs[next()] + 1
+	a = xs[a]
+	xs[a] = a
+	p := pair
+	p = p.next
+	p.next = p
+	a = a
+	a = a
+	a = b
+	b = a // ols:ignore almost-swapped
+	a += a + 1 // ols:ignore misrefactored-assign-op
+	when false {
+		a = b
+		b = a
+		a += a + 1
+	}
+}
+`
+	src := test.Source{main = main, config = {enable_lint_no_op = true, enable_lint_suppression = true}}
+	test.expect_lint_diagnostics(t, &src, {
+		{7, "almost-swapped"},
+		{9, "almost-swapped"},
+		{13, "almost-swapped"},
+		{15, "misrefactored-assign-op"},
+		{16, "misrefactored-assign-op"},
+	})
+	disabled := test.Source{main = main}
+	test.expect_lint_diagnostics(t, &disabled, {})
+}

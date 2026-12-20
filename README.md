@@ -338,7 +338,7 @@ Options:
 
 - `enable_lint_bool_logic`: Report boolean and comparison mistakes: identical operands, conditions that are always true or false, and `if` or `switch` branches that repeat an earlier one. Defaults to true.
 
-- `enable_lint_no_op`: Report code that does nothing: arithmetic with an identity operand (`x + 0`, `x * 1`), integer division of literals that is always 0, comparing an address to `nil`, empty `if` or loop bodies, and `append` with no values. Defaults to true.
+- `enable_lint_no_op`: Report code that does nothing: arithmetic with an identity operand (`x + 0`, `x * 1`), integer division of literals that is always 0, comparing an address to `nil`, empty `if` or loop bodies, and `append` with no values. Also report consecutive assignments that copy a value back to its source and compound assignments that repeat the target and operator on the right. Defaults to true.
 
 - `enable_lint_loops`: Report loop mistakes: a body that always exits on the first iteration, a condition nothing in the body changes, an empty infinite loop (`for {}`), a range that runs one past the end (`0 ..= len(x)`), and a range over a lookup in a map that is itself a map lookup (`for x in m[a][b]`), which crashes when `a` is missing. Defaults to true.
 

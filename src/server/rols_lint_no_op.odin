@@ -1,5 +1,6 @@
 package server
 
+import "core:fmt"
 import "core:odin/ast"
 import "core:odin/tokenizer"
 import "core:strconv"
@@ -17,7 +18,12 @@ lint_no_op :: proc(ctx: ^LintContext, node: ^ast.Node, diags: ^[dynamic]Diagnost
 		no_op_arithmetic(ctx, n, diags)
 		no_op_literal_division(ctx, n, diags)
 		no_op_address_nil(ctx, n, diags)
+	case ^ast.Block_Stmt:
+		almost_swapped(ctx, n.stmts, diags)
+	case ^ast.Case_Clause:
+		almost_swapped(ctx, n.body, diags)
 	case ^ast.Assign_Stmt:
+		misrefactored_assign_op(ctx, n, diags)
 		no_op_compound_assign(ctx, n, diags)
 	case ^ast.If_Stmt:
 		no_op_empty_body(ctx, n.body, diags)
@@ -154,6 +160,78 @@ no_op_arithmetic :: proc(ctx: ^LintContext, bin: ^ast.Binary_Expr, diags: ^[dyna
 	}
 }
 
+// A write to changed must leave the address intact. For example, after p = p.next,
+// the expression p.next refers to a different field.
+@(private = "file")
+stable_location :: proc(ctx: ^LintContext, expr: ^ast.Expr, changed: string = "") -> bool {
+	if expr == nil do return false
+	e := unparen(expr)
+	if changed != "" && node_text(ctx.src, e) == changed do return false
+	#partial switch n in e.derived {
+	case ^ast.Ident:
+		if n.name == "_" || n.name == "" do return false
+		r, ok := lint_symbols(ctx)[uintptr(n)]
+		return ok && !r.is_unresolved && r.symbol.type == .Variable
+	case ^ast.Selector_Expr:
+		if n.field == nil do return false
+		r, ok := lint_symbols(ctx)[uintptr(n)]
+		return ok && !r.is_unresolved && stable_location(ctx, n.expr, changed)
+	case ^ast.Deref_Expr:
+		return stable_location(ctx, n.expr, changed)
+	case ^ast.Index_Expr:
+		if n.index == nil || !stable_location(ctx, n.expr, changed) do return false
+		if _, literal := int_literal(unparen(n.index)); literal do return true
+		return stable_location(ctx, n.index, changed)
+	}
+	return false
+}
+
+@(private = "file")
+almost_swapped :: proc(ctx: ^LintContext, stmts: []^ast.Stmt, diags: ^[dynamic]Diagnostic) {
+	previous: ^ast.Assign_Stmt
+	for stmt in stmts {
+		assign, ok := stmt.derived.(^ast.Assign_Stmt)
+		if !ok || assign.op.kind != .Eq || len(assign.lhs) != 1 || len(assign.rhs) != 1 {
+			previous = nil
+			continue
+		}
+		first := previous
+		previous = assign
+		if first == nil do continue
+		a, b := unparen(first.lhs[0]), unparen(first.rhs[0])
+		left, right := node_text(ctx.src, a), node_text(ctx.src, b)
+		if left == right do continue
+		if left != node_text(ctx.src, unparen(assign.rhs[0])) do continue
+		if right != node_text(ctx.src, unparen(assign.lhs[0])) do continue
+		if !stable_location(ctx, a) || !stable_location(ctx, b, left) do continue
+		append(diags, Diagnostic {
+			range = common.get_token_range(assign^, ctx.src),
+			severity = .Warning,
+			code = "almost-swapped",
+			message = "this assignment copies the value back to its source, leaving both locations with the same value",
+		})
+	}
+}
+
+@(private = "file")
+misrefactored_assign_op :: proc(ctx: ^LintContext, assign: ^ast.Assign_Stmt, diags: ^[dynamic]Diagnostic) {
+	if len(assign.lhs) != 1 || len(assign.rhs) != 1 do return
+	op := compound_base(assign.op.kind)
+	if op == .Invalid do return
+	bin, ok := unparen(assign.rhs[0]).derived.(^ast.Binary_Expr)
+	if !ok || bin.op.kind != op || bin.right == nil do return
+	if _, bad := bin.right.derived.(^ast.Bad_Expr); bad do return
+	target := unparen(assign.lhs[0])
+	name := node_text(ctx.src, target)
+	if name != node_text(ctx.src, unparen(bin.left)) || !stable_location(ctx, target) do return
+	append(diags, Diagnostic {
+		range = common.get_token_range(assign^, ctx.src),
+		severity = .Warning,
+		code = "misrefactored-assign-op",
+		message = fmt.tprintf("this applies %s twice and uses %s as the left operand both times", bin.op.text, name),
+	})
+}
+
 @(private = "file")
 no_op_compound_assign :: proc(ctx: ^LintContext, assign: ^ast.Assign_Stmt, diags: ^[dynamic]Diagnostic) {
 	if len(assign.lhs) != 1 || len(assign.rhs) != 1 do return
@@ -188,6 +266,14 @@ compound_base :: proc(op: tokenizer.Token_Kind) -> tokenizer.Token_Kind {
 		return .Mul
 	case .Quo_Eq:
 		return .Quo
+	case .Mod_Eq:
+		return .Mod
+	case .Mod_Mod_Eq:
+		return .Mod_Mod
+	case .And_Eq:
+		return .And
+	case .And_Not_Eq:
+		return .And_Not
 	case .Or_Eq:
 		return .Or
 	case .Xor_Eq:

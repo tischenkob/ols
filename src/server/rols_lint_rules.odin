@@ -320,6 +320,15 @@ lint_rules := [?]Lint_Rule {
 		example = "x := 1\nif &x == nil {}",
 	},
 	{
+		code = "almost-swapped",
+		family = "no_op",
+		config_key = "enable_lint_no_op",
+		severity = .Warning,
+		fixable = false,
+		summary = "Two assignments copy the same value to both locations.",
+		example = "a, b := 1, 2\na = b\nb = a",
+	},
+	{
 		code = "append-no-values",
 		family = "no_op",
 		config_key = "enable_lint_no_op",
@@ -345,6 +354,15 @@ lint_rules := [?]Lint_Rule {
 		fixable = false,
 		summary = "Integer literals are divided, and the quotient is 0.",
 		example = "x: f32 = 1 / 2",
+	},
+	{
+		code = "misrefactored-assign-op",
+		family = "no_op",
+		config_key = "enable_lint_no_op",
+		severity = .Warning,
+		fixable = false,
+		summary = "A compound assignment repeats its target and operator on the right.",
+		example = "x := 1\nx += x + 1",
 	},
 	{
 		code = "no-op-arithmetic",

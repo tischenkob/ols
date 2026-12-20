@@ -682,7 +682,7 @@
 		},
 		"enable_lint_no_op": {
 			"type": "boolean",
-			"description": "Report code that does nothing: arithmetic with an identity operand, integer division of literals that is always 0, comparing an address to nil, empty if or loop bodies, and append with no values.",
+			"description": "Report code that does nothing: arithmetic with an identity operand, integer division of literals that is always 0, comparing an address to nil, empty if or loop bodies, and append with no values. Also report consecutive assignments that copy a value back to its source and compound assignments that repeat the target and operator on the right.",
 			"default": true
 		},
 		"enable_lint_loops": {
