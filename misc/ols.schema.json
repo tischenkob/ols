@@ -540,8 +540,8 @@
 		},
 		"enable_checker_strict_style": {
 			"type": "boolean",
-			"description": "Pass -strict-style to odin check. Report style violations as hard errors; subsumes -vet-style and -vet-semicolon.",
-			"default": false
+			"description": "Pass -strict-style to odin check. Odin reports style violations as errors. When rols reruns the check without style flags, it shows findings specific to the first run as warnings. This flag covers -vet-style and -vet-semicolon.",
+			"default": true
 		},
 		"enable_workspace_gitignore": {
 			"type": "boolean",
@@ -763,7 +763,7 @@
 		"enable_lint_duplicate_values": {
 			"type": "boolean",
 			"description": "Report repeated explicit integer values in enums and repeated members in bit-set literals. Odin permits enum aliases.",
-			"default": false
+			"default": true
 		},
 		"enable_lint_suppression": {
 			"type": "boolean",

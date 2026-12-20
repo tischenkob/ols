@@ -8,6 +8,39 @@ import "src:common"
 import "src:server"
 
 @(test)
+diagnostic_defaults_and_opt_outs :: proc(t: ^testing.T) {
+	config: common.Config
+	server.apply_default_config(&config)
+	vet_flags := []string{
+		"-vet-shadowing",
+		"-vet-unused-variables",
+		"-vet-cast",
+		"-vet-style",
+		"-vet-semicolon",
+		"-vet-tabs",
+	}
+	cmd := command("pkg/", nil, &config)
+	testing.expect(t, config.enable_lint_duplicate_values, "duplicate-value lint should be on by default")
+	testing.expect_value(t, slice.count(cmd, "-strict-style"), 1)
+	for flag in vet_flags {
+		testing.expectf(t, slice.count(cmd, flag) == 1, "expected %s once by default", flag)
+	}
+
+	server.read_ols_initialize_options(&config, {
+		enable_lint_duplicate_values = false,
+		enable_checker_strict_style = false,
+	}, {})
+	defer delete(config.profile.arch)
+
+	cmd = command("pkg/", nil, &config)
+	testing.expect(t, !config.enable_lint_duplicate_values, "honor the duplicate-value lint opt-out")
+	testing.expect_value(t, slice.count(cmd, "-strict-style"), 0)
+	for flag in vet_flags {
+		testing.expectf(t, slice.count(cmd, flag) == 1, "expected %s once after opting out of strict style", flag)
+	}
+}
+
+@(test)
 finish_check_command_drops_duplicate_entry_point_flag :: proc(t: ^testing.T) {
 	config := common.Config {
 		checker_args = "-no-entry-point  -json-errors",

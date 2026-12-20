@@ -1269,7 +1269,7 @@ apply_default_config :: proc(config: ^common.Config) {
 	config.enable_lint_triple_quote = true
 	config.enable_lint_result_order = true
 	config.enable_lint_switch = true
-	config.enable_lint_duplicate_values = false
+	config.enable_lint_duplicate_values = true
 	config.enable_lint_suppression = true
 	config.enable_lint_redundant_type_assertion = true
 	config.enable_lint_call_arity = true
@@ -1284,7 +1284,7 @@ apply_default_config :: proc(config: ^common.Config) {
 	config.enable_checker_vet_style = true
 	config.enable_checker_vet_semicolon = true
 	config.enable_checker_vet_tabs = true
-	config.enable_checker_strict_style = false
+	config.enable_checker_strict_style = true
 	config.enable_workspace_gitignore = true
 	config.enable_excluded_file_targets = true
 	config.enable_postfix_completions = true

@@ -289,7 +289,7 @@ Options:
 
 - `enable_checker_vet_tabs`: Pass `-vet-tabs` to `odin check`. Report source lines that are not indented with tabs. Defaults to true.
 
-- `enable_checker_strict_style`: Pass `-strict-style` to `odin check`. Report style violations as hard errors; subsumes `-vet-style` and `-vet-semicolon`. Defaults to false.
+- `enable_checker_strict_style`: Pass `-strict-style` to `odin check`. Odin reports style violations as errors. When rols reruns the check without style flags, it shows findings specific to the first run as warnings. This flag covers `-vet-style` and `-vet-semicolon`. Defaults to true.
 
 - `enable_workspace_gitignore`: Skip paths that git reports as ignored when walking the workspace. Does nothing outside a git repository or when `git` is not on PATH. Defaults to true. Workspace walks feed workspace symbols; references, rename, change signature, incoming calls and code lens; the CLI `find`, `refs`, `rename` and `callers` queries; and the package list for workspace diagnostics from `odin check`. Workspace symbols filter directories only and index whole packages, so a file glob such as `*_gen.odin` has no effect there. Imported packages and collections are never filtered. Rename and change signature do not edit git-ignored files either, so list ignored code that still compiles in `workspace_include`.
 
@@ -380,7 +380,7 @@ Options:
 
 - `enable_lint_use_stdlib`: Mark hand-written loops and comparisons that a core library procedure or builtin already does (`slice.contains`, `slice.linear_search`, `strings.contains`, `strings.has_prefix`/`has_suffix`, `min`/`max`/`abs`/`clamp`, `copy`, `slice.fill`, `math.sum`) as unnecessary and offer the rewrite as a quick fix. A fill of a fixed array becomes an array assignment (`arr = v`) where Odin broadcasts the value, and an untyped `{…}` or `.Name` value is written with its element type. Defaults to true.
 
-- `enable_lint_duplicate_values`: Report repeated explicit integer values in enums and repeated members in bit-set literals. Odin permits enum aliases. Defaults to false.
+- `enable_lint_duplicate_values`: Report repeated explicit integer values in enums and repeated members in bit-set literals. Odin permits enum aliases. Defaults to true.
 
 - `enable_lint_suppression`: Honour `// ols:ignore CODE[,CODE…] [reason]` comments. Report an `unused-suppression` hint when an enabled document lint has no finding on the line its comment targets. Defaults to true.
 
