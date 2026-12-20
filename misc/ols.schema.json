@@ -717,7 +717,7 @@
 		},
 		"enable_lint_integer_range": {
 			"type": "boolean",
-			"description": "Report integer range mistakes: a shift by at least the operand's bit width, an unsigned value compared against a negative literal or zero, and an integer division converted to a float afterwards.",
+			"description": "Report integer range mistakes: a shift by at least the operand's bit width, an unsigned value compared against a negative literal or zero, and an integer division converted to a float afterwards. Also report impossible mask comparisons, constant comparisons of length or capacity with zero, indices equal to the collection length, and nested min and max calls with a constant result.",
 			"default": true
 		},
 		"enable_lint_recursion": {

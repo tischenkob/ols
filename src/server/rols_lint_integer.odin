@@ -3,6 +3,7 @@ package server
 import "core:fmt"
 import "core:odin/ast"
 import "core:odin/tokenizer"
+import "core:strconv"
 
 import "src:common"
 
@@ -16,12 +17,18 @@ lint_integer_range :: proc(ctx: ^LintContext, node: ^ast.Node, diags: ^[dynamic]
 			shift_overflow(ctx, node, n.left, n.right, diags)
 		case .Cmp_Eq, .Not_Eq, .Lt, .Lt_Eq, .Gt, .Gt_Eq:
 			unsigned_compare(ctx, n, diags)
+			check_integer_comparison(ctx, n, diags)
 		}
 	case ^ast.Assign_Stmt:
 		if (n.op.kind == .Shl_Eq || n.op.kind == .Shr_Eq) && len(n.lhs) == 1 && len(n.rhs) == 1 {
 			shift_overflow(ctx, node, n.lhs[0], n.rhs[0], diags)
 		}
-	case ^ast.Call_Expr, ^ast.Type_Cast:
+	case ^ast.Index_Expr:
+		index_equals_length(ctx, n, diags)
+	case ^ast.Call_Expr:
+		min_max_constant(ctx, n, diags)
+		division_before_conversion(ctx, node, diags)
+	case ^ast.Type_Cast:
 		division_before_conversion(ctx, node, diags)
 	}
 }
@@ -186,4 +193,147 @@ is_integer_expr :: proc(ctx: ^LintContext, expr: ^ast.Expr) -> bool {
 	}
 	_, ok := integer_name(ctx, expr)
 	return ok
+}
+
+@(private = "file")
+builtin_name :: proc(ctx: ^LintContext, call: ^ast.Call_Expr) -> string {
+	id, ok := call.expr.derived.(^ast.Ident)
+	if !ok || call.close.offset < 0 || call.close.offset >= len(ctx.src) || ctx.src[call.close.offset] != ')' do return ""
+	resolved, found := lint_symbols(ctx)[uintptr(id)]
+	if !found || resolved.is_unresolved || .Builtin not_in resolved.symbol.flags do return ""
+	return id.name
+}
+
+@(private = "file")
+collection_builtin :: proc(ctx: ^LintContext, call: ^ast.Call_Expr, indexing: bool) -> bool {
+	if len(call.args) != 1 do return false
+	name := builtin_name(ctx, call)
+	if name != "len" && (indexing || name != "cap") do return false
+	arg := unparen(call.args[0])
+	r, ok := lint_symbols(ctx)[uintptr(arg)]
+	if !ok || r.is_unresolved || r.symbol.pointers != 0 do return false
+	#partial switch v in r.symbol.value {
+	case SymbolSliceValue, SymbolDynamicArrayValue:
+		return true
+	case SymbolFixedArrayValue:
+		return name == "len"
+	case SymbolMapValue:
+		return !indexing
+	case SymbolBasicValue:
+		return v.ident.name == "string" && name == "len"
+	}
+	return false
+}
+
+@(private = "file")
+index_equals_length :: proc(ctx: ^LintContext, index: ^ast.Index_Expr, diags: ^[dynamic]Diagnostic) {
+	if index.index == nil || index.end.offset > len(ctx.src) || index.end.offset <= 0 do return
+	if ctx.src[index.end.offset-1] != ']' do return
+	call, ok := unparen(index.index).derived.(^ast.Call_Expr)
+	if !ok || !collection_builtin(ctx, call, true) do return
+	if node_text(ctx.src, unparen(index.expr)) != node_text(ctx.src, unparen(call.args[0])) do return
+	if contains_call(index.expr) do return
+	append(diags, Diagnostic {
+		range = common.get_token_range(index^, ctx.src),
+		severity = .Warning,
+		code = "index-equals-length",
+		message = "the index equals the collection length and is out of bounds",
+	})
+}
+
+@(private = "file")
+mask_literal :: proc(expr: ^ast.Expr) -> (value: u128, ok: bool) {
+	lit := unparen(expr).derived.(^ast.Basic_Lit) or_return
+	if lit.tok.kind != .Integer do return
+	return strconv.parse_u128(lit.tok.text)
+}
+
+@(private = "file")
+check_integer_comparison :: proc(ctx: ^LintContext, cmp: ^ast.Binary_Expr, diags: ^[dynamic]Diagnostic) {
+	left, right, op := unparen(cmp.left), unparen(cmp.right), cmp.op.kind
+	if _, literal := left.derived.(^ast.Basic_Lit); literal {
+		left, right, op = right, left, mirrored(op)
+	}
+	#partial switch e in left.derived {
+	case ^ast.Call_Expr:
+		if op != .Lt && op != .Gt_Eq do return
+		value, ok := int_literal(right)
+		if !ok || value != 0 || !collection_builtin(ctx, e, false) do return
+		append(diags, Diagnostic {
+			range = common.get_token_range(cmp^, ctx.src),
+			severity = .Warning,
+			code = "impossible-builtin-comparison",
+			message = fmt.tprintf("length and capacity are never negative, so this is always %v", op == .Gt_Eq),
+		})
+	case ^ast.Binary_Expr:
+		if e.op.kind != .And || (op != .Cmp_Eq && op != .Not_Eq) do return
+		value, ok := mask_literal(right)
+		if !ok do return
+		operand := e.left
+		mask, found := mask_literal(e.right)
+		if !found {
+			operand = e.right
+			mask, found = mask_literal(e.left)
+			if !found do return
+		}
+		name, known := integer_name(ctx, unparen(operand))
+		if !known do return
+		width, unsigned, _ := int_kind(name)
+		if !unsigned || (value | mask) > max(u128) >> uint(128 - width) || value & ~mask == 0 do return
+		append(diags, Diagnostic {
+			range = common.get_token_range(cmp^, ctx.src),
+			severity = .Warning,
+			code = "bad-bit-mask",
+			message = fmt.tprintf("the mask clears a required bit, so this is always %v", op == .Not_Eq),
+		})
+	}
+}
+
+@(private = "file")
+bound_args :: proc(call: ^ast.Call_Expr) -> (bound: int, other: ^ast.Expr, ok: bool) {
+	if len(call.args) != 2 do return
+	for arg, i in call.args {
+		if n, literal := int_literal(unparen(arg)); literal {
+			return n, unparen(call.args[1-i]), true
+		}
+	}
+	return
+}
+
+@(private = "file")
+min_max_constant :: proc(ctx: ^LintContext, call: ^ast.Call_Expr, diags: ^[dynamic]Diagnostic) {
+	if len(call.args) != 2 do return
+	id, direct := call.expr.derived.(^ast.Ident)
+	if !direct || (id.name != "min" && id.name != "max") do return
+	outer, expr, ok := bound_args(call)
+	if !ok do return
+	inner, nested := expr.derived.(^ast.Call_Expr)
+	if !nested || builtin_name(ctx, call) == "" do return
+	if builtin_name(ctx, inner) != (id.name == "min" ? "max" : "min") do return
+	bound, operand, found := bound_args(inner)
+	if !found || (id.name == "min" ? outer > bound : outer < bound) do return
+	name, known := integer_name(ctx, operand)
+	if !known {
+		// Inferred integer variables retain their literal type in the resolver.
+		r, ok := lint_symbols(ctx)[uintptr(operand)]
+		if !ok || r.is_unresolved || r.symbol.type != .Variable || r.symbol.pointers != 0 do return
+		v, inferred := r.symbol.value.(SymbolUntypedValue)
+		if !inferred || v.type != .Integer do return
+		name = "int"
+	}
+	width, unsigned, _ := int_kind(name)
+	for n in ([2]int{outer, bound}) {
+		if unsigned {
+			if n < 0 || u128(n) > max(u128) >> uint(128 - width) do return
+		} else if width < 64 {
+			limit: int = 1 << uint(width - 1)
+			if n < -limit || n >= limit do return
+		}
+	}
+	append(diags, Diagnostic {
+		range = common.get_token_range(call^, ctx.src),
+		severity = .Warning,
+		code = "min-max-constant",
+		message = fmt.tprintf("the nested bounds always return %d", outer),
+	})
 }

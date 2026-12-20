@@ -352,7 +352,7 @@ Options:
 
 - `enable_lint_core_misuse`: Report misuses of core procedures: `time.sleep` with a bare integer, `strings.replace` with `n = 0` or `n = -1`, a `math` rounding procedure on a converted integer, an invalid `regex` pattern literal, and a `slice` sort comparator that returns `<=` or `>=`, which the sorts of Odin dev-2026-12 do not accept. Defaults to true.
 
-- `enable_lint_integer_range`: Report integer range mistakes: a shift by at least the operand's bit width, an unsigned value compared against a negative literal or zero, and an integer division converted to a float afterwards. Defaults to true.
+- `enable_lint_integer_range`: Report integer range mistakes: a shift by at least the operand's bit width, an unsigned value compared against a negative literal or zero, and an integer division converted to a float afterwards. Also report impossible mask comparisons, constant comparisons of length or capacity with zero, indices equal to the collection length, and nested min and max calls with a constant result. Defaults to true.
 
 - `enable_lint_recursion`: Report a procedure whose body calls itself before any branch, loop or early return. Defaults to true.
 

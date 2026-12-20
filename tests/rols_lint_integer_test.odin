@@ -179,3 +179,62 @@ f :: proc(x: u64) -> bool { return x == 9_999_999_999_999_999_999 }
 
 	test.expect_lint_diagnostics(t, &source, {})
 }
+
+@(test)
+lint_integer_bounds :: proc(t: ^testing.T) {
+	main :: `package test
+
+f :: proc(x: u32, n: int, xs, ys: []int, m: map[int]int, get: proc() -> []int, signed: proc() -> int) {
+	_ = x & 7 == 8
+	_ = 8 == (x & 7)
+	_ = len(xs) < 0
+	_ = 0 > cap(xs)
+	_ = xs[len(xs)]
+	_ = min(0, max(100, n))
+	_ = max(n, 100)
+	_ = max(min(n, -1), 0)
+	_ = x & 7 == 4
+	_ = x & 7 == 0x1_0000_0000
+	_ = n & 7 == 8
+	_ = len(xs) == 0
+	_ = signed() < 0
+	_ = xs[:len(xs)]
+	_ = xs[len(ys)]
+	_ = get()[len(get())]
+	_ = m[len(m)]
+	_ = min(100, max(0, n))
+	_ = max(0, min(100, n))
+	_ = xs[len(xs)] // ols:ignore index-equals-length
+	k := 42
+	_ = min(0, max(100, k))
+	v: f32
+	_ = max(100, min(0, v))
+	small: u8
+	_ = min(0, max(256, small))
+	_ = max(1, min(-1, small))
+	when false {
+		_ = len(xs) < 0
+	}
+}
+
+shadow :: proc(xs: []int, len: proc([]int) -> int, min: proc(int, int) -> int, n: int) {
+	_ = xs[len(xs)]
+	_ = len(xs) < 0
+	_ = min(0, max(100, n))
+}
+`
+	src := source(main)
+	src.config.enable_lint_suppression = true
+	test.expect_lint_diagnostics(t, &src, {
+		{3, "bad-bit-mask"},
+		{4, "bad-bit-mask"},
+		{5, "impossible-builtin-comparison"},
+		{6, "impossible-builtin-comparison"},
+		{7, "index-equals-length"},
+		{8, "min-max-constant"},
+		{10, "min-max-constant"},
+		{24, "min-max-constant"},
+	})
+	disabled := test.Source{main = main}
+	test.expect_lint_diagnostics(t, &disabled, {})
+}
