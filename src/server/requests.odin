@@ -602,6 +602,8 @@ read_ols_initialize_options :: proc(config: ^common.Config, ols_config: OlsConfi
 		ols_config.enable_lint_triple_quote.(bool) or_else config.enable_lint_triple_quote
 	config.enable_lint_result_order = ols_config.enable_lint_result_order.(bool) or_else config.enable_lint_result_order
 	config.enable_lint_switch = ols_config.enable_lint_switch.(bool) or_else config.enable_lint_switch
+	config.enable_lint_duplicate_values =
+		ols_config.enable_lint_duplicate_values.(bool) or_else config.enable_lint_duplicate_values
 	config.enable_lint_suppression = ols_config.enable_lint_suppression.(bool) or_else config.enable_lint_suppression
 	config.enable_lint_redundant_type_assertion =
 		ols_config.enable_lint_redundant_type_assertion.(bool) or_else config.enable_lint_redundant_type_assertion
@@ -1267,6 +1269,7 @@ apply_default_config :: proc(config: ^common.Config) {
 	config.enable_lint_triple_quote = true
 	config.enable_lint_result_order = true
 	config.enable_lint_switch = true
+	config.enable_lint_duplicate_values = false
 	config.enable_lint_suppression = true
 	config.enable_lint_redundant_type_assertion = true
 	config.enable_lint_call_arity = true

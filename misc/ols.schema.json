@@ -760,6 +760,11 @@
 			"description": "Report a '#partial' switch that already lists every case, and a 'break' at the end of a case.",
 			"default": true
 		},
+		"enable_lint_duplicate_values": {
+			"type": "boolean",
+			"description": "Report repeated explicit integer values in enums and repeated members in bit-set literals. Odin permits enum aliases.",
+			"default": false
+		},
 		"enable_lint_suppression": {
 			"type": "boolean",
 			"description": "Honour '// ols:ignore CODE[,CODE…] [reason]' comments, which drop the named lint findings on their own line or, alone on a line, on the next line. Compiler diagnostics are not affected.",

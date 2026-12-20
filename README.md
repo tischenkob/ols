@@ -380,6 +380,8 @@ Options:
 
 - `enable_lint_use_stdlib`: Mark hand-written loops and comparisons that a core library procedure or builtin already does (`slice.contains`, `slice.linear_search`, `strings.contains`, `strings.has_prefix`/`has_suffix`, `min`/`max`/`abs`/`clamp`, `copy`, `slice.fill`, `math.sum`) as unnecessary and offer the rewrite as a quick fix. A fill of a fixed array becomes an array assignment (`arr = v`) where Odin broadcasts the value, and an untyped `{…}` or `.Name` value is written with its element type. Defaults to true.
 
+- `enable_lint_duplicate_values`: Report repeated explicit integer values in enums and repeated members in bit-set literals. Odin permits enum aliases. Defaults to false.
+
 - `enable_lint_suppression`: Honour `// ols:ignore CODE[,CODE…] [reason]` comments, which drop the named lint findings on their own line or, alone on a line, on the next line. Compiler diagnostics are not affected. Defaults to true.
 
   To suppress one finding, write `// ols:ignore CODE` at the end of its line, or alone on the line above it, such as `// ols:ignore self-assignment reason`. Commas separate several codes, and the text after the codes is a free reason. The comment names codes only, not families, and a comment without a code suppresses nothing. It covers the rols lints, `Unused` imports and `unused-declaration`, but not `odin check` or `-vet` diagnostics.

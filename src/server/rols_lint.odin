@@ -205,6 +205,7 @@ lints := [?]proc(_: ^LintContext, _: ^ast.Node, _: ^[dynamic]Diagnostic) {
 	lint_switch,
 	lint_redundant_type_assertion,
 	lint_calls,
+	lint_duplicate_values,
 	lint_struct_literal,
 	lint_pure_call,
 }
@@ -231,6 +232,7 @@ resolving_lints := [?]proc(_: ^LintContext, _: ^ast.Node, _: ^[dynamic]Diagnosti
 	lint_result_order,
 	lint_switch,
 	lint_calls,
+	lint_duplicate_values,
 	lint_struct_literal,
 	lint_pure_call,
 }
