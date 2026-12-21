@@ -642,7 +642,7 @@
 		},
 		"enable_lint_simplify": {
 			"type": "boolean",
-			"description": "Mark code that has a shorter equivalent (array literal with identical elements, x == true, if c { return true } else { return false }, redundant parentheses, s[0:len(s)], C-style counting loops, nested ifs, manual or_else/or_return patterns) as unnecessary and offer the rewrite as a quick fix.",
+			"description": "Mark code that has a shorter equivalent (array literal with identical elements, x == true, if c { return true } else { return false }, redundant parentheses, s[0:len(s)], C-style counting loops, nested ifs, manual or_else/or_return patterns) as unnecessary and offer the rewrite as a quick fix. Also hint on redundant address-taking through a known non-nil pointer and on nil checks that only guard iteration over the same slice.",
 			"default": true
 		},
 		"enable_lint_float_equality": {
@@ -792,7 +792,7 @@
 		},
 		"enable_lint_use_stdlib": {
 			"type": "boolean",
-			"description": "Mark hand-written loops and comparisons that a core library procedure or builtin already does as unnecessary.",
+			"description": "Mark hand-written loops and comparisons that a core library procedure or builtin already does as unnecessary. Also suggest a bulk append when a loop copies a fixed array into a fresh dynamic array.",
 			"default": true
 		},
 		"enable_code_lens_references": {

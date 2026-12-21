@@ -653,6 +653,15 @@ lint_rules := [?]Lint_Rule {
 		example = "for i := 0; i < len(xs); i += 1 {\n\tuse(xs[i])\n}",
 	},
 	{
+		code = "redundant-address-deref",
+		family = "simplify",
+		config_key = "enable_lint_simplify",
+		severity = .Hint,
+		fixable = false,
+		summary = "Taking the address of a known non-nil pointer’s dereference yields the pointer itself.",
+		example = "item := 0\np: ^int = &item\n_ = &p^",
+	},
+	{
 		code = "redundant-else",
 		family = "simplify",
 		config_key = "enable_lint_simplify",
@@ -660,6 +669,15 @@ lint_rules := [?]Lint_Rule {
 		fixable = true,
 		summary = "An `else` follows a branch that always returns, so its body can follow the `if`.",
 		example = "if a {\n\treturn 1\n} else {\n\treturn 2\n}",
+	},
+	{
+		code = "redundant-nil-loop-guard",
+		family = "simplify",
+		config_key = "enable_lint_simplify",
+		severity = .Hint,
+		fixable = false,
+		summary = "A nil slice has no elements to iterate over.",
+		example = "if xs != nil {\n\tfor x in xs {\n\t\t_ = x\n\t}\n}",
 	},
 	{
 		code = "redundant-parens",
@@ -840,6 +858,15 @@ lint_rules := [?]Lint_Rule {
 		fixable = true,
 		summary = "A local variable is declared but never used.",
 		example = "x := 1",
+	},
+	{
+		code = "append-loop",
+		family = "use_stdlib",
+		config_key = "enable_lint_use_stdlib",
+		severity = .Hint,
+		fixable = false,
+		summary = "A loop appends every element of a fixed array unchanged to a fresh dynamic array. A bulk append can behave differently on allocation failure.",
+		example = "src := [2]int{1, 2}\ndst: [dynamic]int\nfor x in src {\n\tappend(&dst, x)\n}",
 	},
 	{
 		code = "use_stdlib",

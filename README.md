@@ -322,7 +322,7 @@ Options:
 
 - `enable_lint_unreachable_code`: Mark statements after `return`, `break`, `continue`, `fallthrough`, `panic` or `unreachable` as unnecessary. Defaults to true.
 
-- `enable_lint_simplify`: Mark code that has a shorter equivalent (array literal with identical elements, `x == true`, `if c { return true } else { return false }`, redundant parentheses, `s[0:len(s)]`, C-style counting loops, nested ifs, manual `or_else`/`or_return`/`or_break`/`or_continue` patterns) as unnecessary and offer the rewrite as a quick fix. Defaults to true.
+- `enable_lint_simplify`: Mark code that has a shorter equivalent (array literal with identical elements, `x == true`, `if c { return true } else { return false }`, redundant parentheses, `s[0:len(s)]`, C-style counting loops, nested ifs, manual `or_else`/`or_return`/`or_break`/`or_continue` patterns) as unnecessary and offer the rewrite as a quick fix. Also hint when a known non-nil pointer makes `&p^` redundant or a nil check only guards iteration over the same slice. These two hints have no quick fix. Defaults to true.
 
 - `enable_lint_float_equality`: Report `==` and `!=` comparisons on floats. A comparison with the literal `0`, `0.0`, `1` or `1.0` is not reported. Defaults to true.
 
@@ -378,7 +378,7 @@ Options:
 
 - `enable_lint_pure_call`: Report a call to a core package procedure, such as `strings.to_upper`, whose result is discarded. A procedure with a pointer parameter is skipped, because it may write its output through it, except known accessors such as `bytes.buffer_to_string`. Defaults to true.
 
-- `enable_lint_use_stdlib`: Mark hand-written loops and comparisons that a core library procedure or builtin already does (`slice.contains`, `slice.linear_search`, `strings.contains`, `strings.has_prefix`/`has_suffix`, `min`/`max`/`abs`/`clamp`, `copy`, `slice.fill`, `math.sum`) as unnecessary and offer the rewrite as a quick fix. A fill of a fixed array becomes an array assignment (`arr = v`) where Odin broadcasts the value, and an untyped `{…}` or `.Name` value is written with its element type. Defaults to true.
+- `enable_lint_use_stdlib`: Mark hand-written loops and comparisons that a core library procedure or builtin already does (`slice.contains`, `slice.linear_search`, `strings.contains`, `strings.has_prefix`/`has_suffix`, `min`/`max`/`abs`/`clamp`, `copy`, `slice.fill`, `math.sum`) as unnecessary and offer the rewrite as a quick fix. A fill of a fixed array becomes an array assignment (`arr = v`) where Odin broadcasts the value, and an untyped `{…}` or `.Name` value is written with its element type. Also suggest a bulk `append` when a loop copies a fixed array into a fresh dynamic array. The hint has no quick fix because allocation failure can leave different results. Defaults to true.
 
 - `enable_lint_duplicate_values`: Report repeated explicit integer values in enums and repeated members in bit-set literals. Odin permits enum aliases. Defaults to true.
 
