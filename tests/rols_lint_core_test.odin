@@ -343,3 +343,61 @@ main :: proc() {
 
 	test.expect_lint_diagnostics(t, &src, {{11, "sort-comparator"}, {13, "sort-comparator"}, {15, "sort-comparator"}})
 }
+
+@(test)
+lint_assert_side_effect :: proc(t: ^testing.T) {
+	src := source(`package test
+
+advance :: proc(i: ^int) -> bool {
+	i^ += 1
+	return true
+}
+read :: proc(i: ^int) -> bool {
+	return i^ > 0
+}
+
+main :: proc() {
+	i := 0
+	assert(advance(&i))
+	assert(true && advance(&i))
+	assert(advance(&i)) // ols:ignore assert-side-effect
+	assert(read(&i))
+	ensure(advance(&i))
+	assert(unknown(&i))
+	when false {
+		assert(advance(&i))
+	}
+	{
+		assert := proc(v: bool) {}
+		assert(advance(&i))
+	}
+	bump :: proc(p: ^int) -> bool {
+		p^ += 1
+		return true
+	}
+	assert(bump(&i))
+	predicate :: proc(p: ^int) -> bool {
+		when false {
+			p^ += 1
+		}
+		x := p^
+		{
+			p := &x
+			p^ += 1
+		}
+		return x > 0
+	}
+	assert(predicate(&i))
+}
+`)
+	src.packages = {{pkg = "runtime", source = `package runtime
+@builtin
+assert :: proc(condition: bool) {}
+@builtin
+ensure :: proc(condition: bool) {}
+`}}
+	src.config.enable_lint_suppression = true
+	test.expect_lint_diagnostics(t, &src, {{12, "assert-side-effect"}, {13, "assert-side-effect"}, {29, "assert-side-effect"}})
+	src.config.enable_lint_core_misuse = false
+	test.expect_lint_diagnostics(t, &src, {})
+}

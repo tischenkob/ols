@@ -998,3 +998,70 @@ init :: proc() {
 		},
 	)
 }
+
+@(test)
+lint_discarded_error :: proc(t: ^testing.T) {
+	src := test.Source {
+		main = `package test
+
+import fs "os"
+import "mem"
+
+flag :: proc() -> (int, bool) { return 0, true }
+@(require_results)
+must :: proc() -> fs.Error { return .None }
+
+main :: proc(path: string) {
+	h, _ := fs.open(path)
+	h, _ = fs.open(path)
+	_, _ = 0, must()
+	h, err := fs.open(path)
+	_, err = fs.open(path)
+	h, _ = fs.open(path) // ols:ignore discarded-error
+	_, _ = flag()
+	p, _ := mem.alloc(12)
+	must()
+	when false {
+		h, _ = fs.open(path)
+	}
+	h, _, _ = grouped()
+	h, _, _, _ = grouped()
+	defer _ = must()
+}
+
+grouped :: proc() -> (handle, status: int, err: fs.Error) { return 0, 0, .None }
+`,
+		packages = {
+			{
+				pkg = "os",
+				source = `package os
+Error :: enum {None, Bad}
+open :: proc(path: string) -> (int, Error) { return 0, .None }
+`,
+			},
+			{
+				pkg = "mem",
+				source = `package mem
+Allocator_Error :: enum {None, Out_Of_Memory}
+alloc :: proc(size: int) -> (rawptr, Allocator_Error) { return nil, .None }
+`,
+			},
+		},
+		config = {enable_lint_ignored_result = true, enable_lint_suppression = true},
+	}
+	test.expect_lint_diagnostics(
+		t,
+		&src,
+		{
+			{10, "discarded-error"},
+			{11, "discarded-error"},
+			{12, "discarded-error"},
+			{17, "discarded-error"},
+			{18, "ignored-result"},
+			{22, "discarded-error"},
+			{24, "discarded-error"},
+		},
+	)
+	src.config.enable_lint_ignored_result = false
+	test.expect_lint_diagnostics(t, &src, {})
+}

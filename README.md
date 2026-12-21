@@ -328,7 +328,7 @@ Options:
 
 - `enable_lint_printf`: Check `fmt` and `log` format strings: unknown verbs, argument count, argument type, and format directives passed to the non-formatting `print` procedures. Defaults to true.
 
-- `enable_lint_ignored_result`: Warn when a call statement discards the result of a procedure marked `@(require_results)`, the calls the compiler rejects. Defaults to true.
+- `enable_lint_ignored_result`: Warn when a call statement discards the result of a procedure marked `@(require_results)`, the calls the compiler rejects. Also warn when a blank target in a declaration or assignment discards an error result. Defaults to true.
 
 - `enable_lint_unused_parameter`: Mark procedure parameters that are never used in the body as unnecessary. A procedure that its package uses as a value (an argument, an assignment, a composite literal element or a parameter default) is skipped, and so is a procedure literal passed to a call, stored in a composite literal, assigned, or declared with an explicit type. Other files of the package are matched by name, and a workspace package that imports the package counts a value use through its import alias (`register(a.handler)`). A package outside the workspace is not read. Defaults to true.
 
@@ -350,7 +350,7 @@ Options:
 
 - `enable_lint_deprecated`: Report uses of a declaration marked with the `@(deprecated)` attribute. Defaults to true.
 
-- `enable_lint_core_misuse`: Report misuses of core procedures: `time.sleep` with a bare integer, `strings.replace` with `n = 0` or `n = -1`, a `math` rounding procedure on a converted integer, an invalid `regex` pattern literal, and a `slice` sort comparator that returns `<=` or `>=`, which the sorts of Odin dev-2026-12 do not accept. Defaults to true.
+- `enable_lint_core_misuse`: Report misuses of core procedures: `time.sleep` with a bare integer, `strings.replace` with `n = 0` or `n = -1`, a `math` rounding procedure on a converted integer, an invalid `regex` pattern literal, and a `slice` sort comparator that returns `<=` or `>=`, which the sorts of Odin dev-2026-12 do not accept. Also warn when builtin `assert` calls a procedure in the same file that writes through a pointer parameter. Defaults to true.
 
 - `enable_lint_integer_range`: Report integer range mistakes: a shift by at least the operand's bit width, an unsigned value compared against a negative literal or zero, and an integer division converted to a float afterwards. Also report impossible mask comparisons, constant comparisons of length or capacity with zero, indices equal to the collection length, and nested min and max calls with a constant result, and integer arithmetic widened only after the operation. Defaults to true.
 

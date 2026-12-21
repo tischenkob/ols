@@ -76,7 +76,7 @@ is_error_type :: proc(ctx: ^LintContext, type: ^ast.Expr) -> bool {
 
 // An enum is an error when it has a `None` member and either its name contains `Err`, or another
 // member name contains `err`, `fail`, `invalid` or `bad`. `Kind :: enum { None, Box }` is a value.
-@(private = "file")
+@(private = "package")
 is_error_enum :: proc(name: string, members: []string) -> bool {
 	if !slice.contains(members, "None") do return false
 	if strings.contains(name, "Err") do return true

@@ -68,6 +68,15 @@ lint_rules := [?]Lint_Rule {
 		example = "f :: proc(a: int) {}\nmain :: proc() {\n\tf(1, 2)\n}",
 	},
 	{
+		code = "assert-side-effect",
+		family = "core_misuse",
+		config_key = "enable_lint_core_misuse",
+		severity = .Warning,
+		fixable = false,
+		summary = "An assertion calls a procedure that writes through a parameter. Disabling assertions skips the write.",
+		example = "advance :: proc(i: ^int) -> bool {\n\ti^ += 1\n\treturn true\n}\nmain :: proc() {\n\ti := 0\n\tassert(advance(&i))\n}",
+	},
+	{
 		code = "ceil-integer",
 		family = "core_misuse",
 		config_key = "enable_lint_core_misuse",
@@ -174,6 +183,15 @@ lint_rules := [?]Lint_Rule {
 		fixable = false,
 		summary = "The two branches of an `if` or a ternary are identical.",
 		example = "if ok {\n\tf()\n} else {\n\tf()\n}",
+	},
+	{
+		code = "discarded-error",
+		family = "ignored_result",
+		config_key = "enable_lint_ignored_result",
+		severity = .Warning,
+		fixable = false,
+		summary = "A blank assignment target discards a procedure's error result.",
+		example = "import \"core:os\"\nmain :: proc(path: string) {\n\th, _ := os.open(path)\n\t_ = h\n}",
 	},
 	{
 		code = "ignored-result",

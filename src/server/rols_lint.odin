@@ -47,6 +47,7 @@ LintContext :: struct {
 	variant_files:  [dynamic]Package_File,
 	// What each `using` expression that `visible_declaration` resolved brings into scope, in temp memory.
 	using_members:  map[^ast.Expr]Using_Scope,
+	assert_mutators: map[^ast.Proc_Lit]bool,
 }
 
 // A single-edit fix for one diagnostic, offered as a quick fix at the cursor.
@@ -725,6 +726,14 @@ lint_ignored_result :: proc(ctx: ^LintContext, node: ^ast.Node, diags: ^[dynamic
 		ctx.skip[deferred.stmt] = {}
 		return
 	}
+	if ctx.document.ast.syntax_error_count == 0 {
+		#partial switch n in node.derived {
+		case ^ast.Value_Decl:
+			lint_discarded_error(ctx, n.names, n.values[:], diags)
+		case ^ast.Assign_Stmt:
+			if n.op.kind == .Eq do lint_discarded_error(ctx, n.lhs, n.rhs, diags)
+		}
+	}
 	stmt := node.derived.(^ast.Expr_Stmt) or_else nil
 	if stmt == nil || node in ctx.skip do return
 	expr := stmt.expr
@@ -751,6 +760,82 @@ lint_ignored_result :: proc(ctx: ^LintContext, node: ^ast.Node, diags: ^[dynamic
 			message = has_name ? fmt.tprintf("result of %s is ignored (%s)", callee, name) : fmt.tprintf("result of %s is ignored", callee),
 		},
 	)
+}
+
+// Match flattened procedure results to the targets. If the arity is uncertain, no slot
+// has a reliable target.
+@(private = "file")
+lint_discarded_error :: proc(
+	ctx: ^LintContext,
+	targets, values: []^ast.Expr,
+	diags: ^[dynamic]Diagnostic,
+) {
+	if len(values) == 0 || len(values) > len(targets) do return
+	has_blank := false
+	for target in targets {
+		if ident, ok := target.derived.(^ast.Ident); ok && ident.name == "_" {
+			has_blank = true
+			break
+		}
+	}
+	if !has_blank do return
+
+	start := len(diags)
+	slot := 0
+	complete := false
+	defer if !complete do resize(diags, start)
+	for expr in values {
+		call, is_call := unparen(expr).derived.(^ast.Call_Expr)
+		if !is_call {
+			// A map index or type assertion can produce a value and an optional boolean.
+			if _, indexed := unparen(expr).derived.(^ast.Index_Expr); indexed do return
+			if _, asserted := unparen(expr).derived.(^ast.Type_Assertion); asserted do return
+			slot += 1
+			continue
+		}
+		resolved, found := lint_symbols(ctx)[uintptr(unparen(call.expr))]
+		if !found || resolved.is_unresolved || resolved.symbol == nil do return
+		value, is_proc := resolved.symbol.value.(SymbolProcedureValue)
+		if !is_proc || len(value.return_types) == 0 do return
+		if value.tags & {.Optional_Ok, .Optional_Allocator_Error} != {} {
+			if len(values) != 1 do return
+			if len(targets) == 1 do return
+		}
+
+		for field in value.return_types {
+			count := max(len(field.names), 1)
+			if slot + count > len(targets) do return
+			for target in targets[slot:slot + count] {
+				ident, is_ident := target.derived.(^ast.Ident)
+				if !is_ident || ident.name != "_" || field.type == nil do continue
+				type, ok := resolve_type_with(ctx.ast_context, resolved.symbol.pkg, field.type)
+				if !ok || type.pointers != 0 do continue
+				if !confirmed_error_result(type) do continue
+				append(
+					diags,
+					Diagnostic {
+						range = common.get_token_range(ident, ctx.src),
+						severity = .Warning,
+						code = "discarded-error",
+						message = fmt.tprintf("error result of %s is discarded", node_text(ctx.src, call.expr)),
+					},
+				)
+			}
+			slot += count
+		}
+	}
+	complete = slot == len(targets)
+}
+
+@(private = "file")
+confirmed_error_result :: proc(type: Symbol) -> bool {
+	#partial switch value in type.value {
+	case SymbolEnumValue:
+		return is_error_enum(type.name, value.names)
+	case SymbolUnionValue:
+		return value.kind == .shared_nil && (strings.contains(type.name, "Error") || strings.has_suffix(type.name, "Err"))
+	}
+	return false
 }
 
 // The first result type, written as this file would write it. `callee_pkg` is the package that declares the callee.

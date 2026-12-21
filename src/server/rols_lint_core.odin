@@ -16,6 +16,7 @@ lint_core_misuse :: proc(ctx: ^LintContext, node: ^ast.Node, diags: ^[dynamic]Di
 	if !ctx.config.enable_lint_core_misuse do return
 	call, is_call := node.derived.(^ast.Call_Expr)
 	if !is_call do return
+	assert_side_effect(ctx, call, diags)
 	pkg, name, ok := core_callee(ctx, call)
 	if !ok do return
 
@@ -31,6 +32,146 @@ lint_core_misuse :: proc(ctx: ^LintContext, node: ^ast.Node, diags: ^[dynamic]Di
 	case strings.has_suffix(pkg, "/slice") && strings.contains(name, "sort_by") && !strings.contains(name, "cmp"):
 		sort_comparator(ctx, call, diags)
 	}
+}
+
+@(private = "file")
+assert_side_effect :: proc(ctx: ^LintContext, call: ^ast.Call_Expr, diags: ^[dynamic]Diagnostic) {
+	callee, is_ident := unparen(call.expr).derived.(^ast.Ident)
+	if !is_ident || callee.name != "assert" || ctx.document.ast.syntax_error_count != 0 do return
+	resolved, found := lint_symbols(ctx)[uintptr(callee)]
+	if !found || resolved.is_unresolved || resolved.symbol == nil || resolved.symbol.pkg != "$builtin" do return
+
+	Data :: struct {
+		ctx:    ^LintContext,
+		writer: ^ast.Call_Expr,
+	}
+	data := Data{ctx = ctx}
+	visitor := ast.Visitor {
+		data = &data,
+		visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
+			data := (^Data)(visitor.data)
+			if node == nil || data.writer != nil do return nil
+			#partial switch n in node.derived {
+			case ^ast.Proc_Lit, ^ast.Ternary_When_Expr:
+				return nil
+			case ^ast.Call_Expr:
+				if builtin_call(lint_symbols(data.ctx), n) == .Static do return nil
+				if writes_through_parameter(data.ctx, n) {
+					data.writer = n
+					return nil
+				}
+			}
+			return visitor
+		},
+	}
+	for arg in call.args do ast.walk(&visitor, arg)
+	if data.writer == nil do return
+
+	append(
+		diags,
+		Diagnostic {
+			range = common.get_token_range(call, ctx.src),
+			severity = .Warning,
+			code = "assert-side-effect",
+			message = fmt.tprintf("assert calls %s, which writes through a parameter", node_text(ctx.src, data.writer.expr)),
+		},
+	)
+}
+
+// Only inspect a directly resolved procedure literal in this file. Cache its body verdict
+// because several assertions may call the same predicate.
+@(private = "file")
+writes_through_parameter :: proc(ctx: ^LintContext, call: ^ast.Call_Expr) -> bool {
+	callee := unparen(call.expr).derived.(^ast.Ident) or_return
+	resolved := lint_symbols(ctx)[uintptr(callee)] or_return
+	symbol := resolved.symbol
+	if resolved.is_unresolved || symbol == nil || symbol.uri != ctx.document.uri.uri || symbol.type != .Function do return false
+
+	offset := callee.pos.offset
+	if .Local not_in symbol.flags {
+		offset = common.get_absolute_position(symbol.range.start, ctx.document.text[:ctx.document.used_text]) or_return
+	}
+	top := top_level_stmt_at(ctx.document.ast.decls[:], offset)
+	if top == nil do return false
+	decl := visible_declaration(ctx, top, callee.name, offset)
+	if decl.value == nil || decl.through_using do return false
+	lit := unparen(decl.value).derived.(^ast.Proc_Lit) or_return
+	if lit.body == nil || lit.type == nil || lit.type.params == nil do return false
+
+	if ctx.assert_mutators == nil do ctx.assert_mutators = make(map[^ast.Proc_Lit]bool, context.temp_allocator)
+	if writes, cached := ctx.assert_mutators[lit]; cached do return writes
+	writes := parameter_write_in_body(ctx, lit)
+	ctx.assert_mutators[lit] = writes
+	return writes
+}
+
+@(private = "file")
+parameter_write_in_body :: proc(ctx: ^LintContext, lit: ^ast.Proc_Lit) -> bool {
+	Data :: struct {
+		ctx:    ^LintContext,
+		lit:    ^ast.Proc_Lit,
+		writes: bool,
+	}
+	data := Data{ctx, lit, false}
+	visitor := ast.Visitor {
+		data = &data,
+		visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
+			data := (^Data)(visitor.data)
+			if node == nil || data.writes do return nil
+			#partial switch n in node.derived {
+			case ^ast.Proc_Lit:
+				return nil
+			case ^ast.When_Stmt:
+				for branch in when_branches(data.ctx.when_env, n) {
+					if branch.active do ast.walk(visitor, branch.body)
+				}
+				return nil
+			case ^ast.Assign_Stmt:
+				for target in n.lhs {
+					root := parameter_write_root(target)
+					if root == nil do continue
+					decl := visible_declaration(data.ctx, data.lit, root.name, root.pos.offset)
+					if decl.through_using do continue
+					for field in data.lit.type.params.list {
+						if field.type == nil do continue
+						if _, pointer := field.type.derived.(^ast.Pointer_Type); !pointer do continue
+						for name in field.names {
+							if name == cast(^ast.Expr)decl.ident {
+								data.writes = true
+								return nil
+							}
+						}
+					}
+				}
+			}
+			return visitor
+		},
+	}
+	ast.walk(&visitor, lit.body)
+	return data.writes
+}
+
+@(private = "file")
+parameter_write_root :: proc(target: ^ast.Expr) -> ^ast.Ident {
+	// A plain parameter is a local copy. A dereference or selector can write through it.
+	indirect := false
+	for target := target; target != nil; {
+		#partial switch n in unparen(target).derived {
+		case ^ast.Deref_Expr:
+			indirect = true
+			target = n.expr
+		case ^ast.Selector_Expr:
+			indirect = true
+			target = n.expr
+		case ^ast.Index_Expr:
+			target = n.expr
+		case ^ast.Ident:
+			return n if indirect else nil
+		case:
+			return nil
+		}
+	}
+	return nil
 }
 
 @(private = "file")
