@@ -23,6 +23,15 @@ lint_rules := [?]Lint_Rule {
 		example = "x := make([]int, 4, context.temp_allocator)\ndelete(x)",
 	},
 	{
+		code = "double-free",
+		family = "allocator",
+		config_key = "enable_lint_allocator",
+		severity = .Warning,
+		fixable = false,
+		summary = "An allocation is released more than once, including at a deferred cleanup.",
+		example = "p := new(int)\ndefer free(p)\nfree(p)",
+	},
+	{
 		code = "make-len-append",
 		family = "allocator",
 		config_key = "enable_lint_allocator",
@@ -30,6 +39,15 @@ lint_rules := [?]Lint_Rule {
 		fixable = true,
 		summary = "A dynamic array made with a length is then appended to, after its zero elements.",
 		example = "xs := make([dynamic]int, 4)\nappend(&xs, 1)",
+	},
+	{
+		code = "use-after-free",
+		family = "allocator",
+		config_key = "enable_lint_allocator",
+		severity = .Warning,
+		fixable = false,
+		summary = "Code accesses an allocation after releasing it.",
+		example = "xs := make([]int, 2)\ndelete(xs)\n_ = xs[0]",
 	},
 	{
 		code = "bool-tautology",

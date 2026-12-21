@@ -697,7 +697,7 @@
 		},
 		"enable_lint_allocator": {
 			"type": "boolean",
-			"description": "Report a value allocated with an explicit allocator and freed with the context allocator, and a dynamic array made with a length that append then grows past.",
+			"description": "Report a value allocated with an explicit allocator and freed with the context allocator, and a dynamic array made with a length that append then grows past. Also report access after release and repeated releases of local allocations on straight-line paths, including deferred cleanup.",
 			"default": true
 		},
 		"enable_lint_sync": {

@@ -382,3 +382,258 @@ Fixed :: []int
 
 	test.expect_lint_diagnostics(t, &source, {{8, "allocator-mismatch"}})
 }
+
+ALLOCATOR_RUNTIME :: `package runtime
+
+@builtin
+make :: proc($T: typeid, len: int) -> T { return {} }
+
+@builtin
+new :: proc($T: typeid) -> ^T { return nil }
+
+@builtin
+free :: proc(p: rawptr) {}
+
+@builtin
+delete :: proc(s: $T/[]$E) {}
+`
+
+@(test)
+lint_allocator_release_cases :: proc(t: ^testing.T) {
+	cases := []Lint_Case {
+		{
+			"slice and pointer accesses after release",
+			`package test
+f :: proc() {
+	s := make([]int, 2)
+	delete(s)
+	_ = s[0]
+	p := new(int)
+	free(p)
+	p^ = 1
+}
+`,
+			{{4, "use-after-free"}, {7, "use-after-free"}},
+		},
+		{
+			"direct and deferred releases in execution order",
+			`package test
+f :: proc() {
+	s := make([]int, 2)
+	delete(s)
+	delete(s)
+	p := new(int)
+	defer free(p)
+	defer free(p)
+	free(p)
+}
+`,
+			{{4, "double-free"}, {7, "double-free"}, {6, "double-free"}},
+		},
+		{
+			"only the earlier of two defers releases twice",
+			`package test
+f :: proc() {
+	p := new(int)
+	defer free(p)
+	defer free(p)
+}
+`,
+			{{3, "double-free"}},
+		},
+		{
+			"nested straight-line scopes release on exit",
+			`package test
+f :: proc() {
+	p := new(int)
+	{
+		defer free(p)
+		_ = p^
+	}
+	_ = p^
+}
+`,
+			{{7, "use-after-free"}},
+		},
+		{
+			"defer reads the binding after reassignment",
+			`package test
+f :: proc() {
+	p := new(int)
+	defer free(p)
+	free(p)
+	p = new(int)
+	_ = p^
+}
+`,
+			{},
+		},
+		{
+			"defer sees the replacement release",
+			`package test
+f :: proc() {
+	p := new(int)
+	defer free(p)
+	p = new(int)
+	free(p)
+}
+`,
+			{{3, "double-free"}},
+		},
+		{
+			"shadowing and separate procedures",
+			`package test
+f :: proc() {
+	p := new(int)
+	free(p)
+	{
+		p := new(int)
+		defer free(p)
+		_ = p^
+	}
+	g :: proc() {
+		p := new(int)
+		free(p)
+	}
+	g()
+}
+`,
+			{},
+		},
+		{
+			"exclusive alternatives and escape",
+			`package test
+unknown :: proc(p: ^^int) {}
+f :: proc(cond: bool) {
+	p := new(int)
+	if cond {
+		free(p)
+	} else {
+		free(p)
+	}
+	_ = p^
+	q := new(int)
+	unknown(&q)
+	free(q)
+	free(q)
+}
+`,
+			{},
+		},
+		{
+			"interior address and subslice escape",
+			`package test
+f :: proc() {
+	p := new(int)
+	q := &p^
+	free(q)
+	free(p)
+	free(p)
+
+	s := make([]int, 2)
+	other := s[:]
+	delete(other)
+	delete(s)
+	delete(s)
+}
+`,
+			{},
+		},
+		{
+			"user procedures shadow allocator builtins",
+			`package test
+f :: proc() {
+	p := new(int)
+	{
+		free :: proc(p: ^int) {}
+		free(p)
+		free(p)
+		_ = p^
+	}
+	new :: proc(T: typeid) -> ^int { return nil }
+	q := new(int)
+	free(q)
+	free(q)
+}
+`,
+			{},
+		},
+		{
+			"return reads before defers run",
+			`package test
+f :: proc() -> int {
+	p := new(int)
+	defer free(p)
+	{
+		defer free(p)
+		return p^
+	}
+}
+`,
+			{{3, "double-free"}},
+		},
+		{
+			"inactive code and inline active when",
+			`package test
+f :: proc() {
+	p := new(int)
+	when false {
+		free(p)
+		free(p)
+	} else {
+		defer free(p)
+	}
+	_ = p^
+	free(p)
+}
+`,
+			{{7, "double-free"}},
+		},
+		{
+			"suppression targets the release or access",
+			`package test
+f :: proc() {
+	p := new(int)
+	free(p)
+	free(p) // ols:ignore double-free
+	_ = p^ // ols:ignore use-after-free
+	_ = p^
+}
+`,
+			{{6, "use-after-free"}},
+		},
+		{
+			"incomplete release",
+			`package test
+f :: proc() {
+	p := new(int)
+	free(p)
+	free(p
+}
+`,
+			{},
+		},
+	}
+	expect_lint_cases(
+		t,
+		cases,
+		{enable_lint_allocator = true, enable_lint_suppression = true},
+		{{pkg = "runtime", source = ALLOCATOR_RUNTIME}},
+	)
+}
+
+@(test)
+lint_allocator_release_disabled :: proc(t: ^testing.T) {
+	source := test.Source {
+		main = `package test
+f :: proc() {
+	p := new(int)
+	free(p)
+	free(p)
+	_ = p^
+}
+`,
+		packages = {{pkg = "runtime", source = ALLOCATOR_RUNTIME}},
+	}
+	test.expect_lint_diagnostics(t, &source, {})
+}

@@ -27,6 +27,280 @@ lint_allocator :: proc(ctx: ^LintContext, node: ^ast.Node, diags: ^[dynamic]Diag
 
 	allocator_mismatch(ctx, uses[:], diags)
 	make_len_append(ctx, uses[:], diags)
+
+	if ctx.document.ast.syntax_error_count != 0 do return
+	for use in uses {
+		_, name := called(use)
+		if name != "make" && name != "new" do continue
+		lifetime := Allocation_Lifetime {
+			ctx = ctx,
+			diags = diags,
+			bindings = make(map[^ast.Ident]Allocation_State, context.temp_allocator),
+			visible = make(map[string]^ast.Ident, context.temp_allocator),
+			proc_lit = lit,
+		}
+		if body, ok := lit.body.derived.(^ast.Block_Stmt); ok {
+			allocation_scope(&lifetime, body)
+		}
+		break
+	}
+}
+
+@(private = "file")
+Allocation_State :: enum {
+	Unknown,
+	Live,
+	Released,
+}
+
+@(private = "file")
+Allocation_Lifetime :: struct {
+	ctx:      ^LintContext,
+	diags:    ^[dynamic]Diagnostic,
+	bindings: map[^ast.Ident]Allocation_State,
+	visible:  map[string]^ast.Ident,
+	proc_lit: ^ast.Proc_Lit,
+	in_defer: bool,
+}
+
+@(private = "file")
+Allocation_Scope :: struct {
+	defers:  [dynamic]^ast.Stmt,
+	shadows: [dynamic]struct {name, previous: ^ast.Ident},
+}
+
+@(private = "file")
+allocation_scope :: proc(lifetime: ^Allocation_Lifetime, block: ^ast.Block_Stmt) -> (falls_through: bool) {
+	scope: Allocation_Scope
+	scope.defers.allocator = context.temp_allocator
+	scope.shadows.allocator = context.temp_allocator
+	falls_through = allocation_stmts(lifetime, block.stmts, &scope)
+	lifetime.in_defer = true
+	#reverse for stmt in scope.defers {
+		allocation_stmt(lifetime, stmt, &scope)
+	}
+	lifetime.in_defer = false
+	#reverse for shadow in scope.shadows {
+		delete_key(&lifetime.bindings, shadow.name)
+		if shadow.previous == nil {
+			delete_key(&lifetime.visible, shadow.name.name)
+		} else {
+			lifetime.visible[shadow.name.name] = shadow.previous
+		}
+	}
+	return
+}
+
+@(private = "file")
+allocation_stmts :: proc(
+	lifetime: ^Allocation_Lifetime,
+	stmts: []^ast.Stmt,
+	scope: ^Allocation_Scope,
+) -> bool {
+	for stmt in stmts {
+		#partial switch s in stmt.derived {
+		case ^ast.Block_Stmt:
+			if !allocation_scope(lifetime, s) do return false
+		case ^ast.When_Stmt:
+			// A compile-time branch introduces no scope. Its defers run at the surrounding exit.
+			for branch in when_branches(lifetime.ctx.when_env, s) {
+				if !branch.active do continue
+				if block, ok := branch.body.derived.(^ast.Block_Stmt); ok {
+					if !allocation_stmts(lifetime, block.stmts, scope) do return false
+				}
+			}
+		case ^ast.Defer_Stmt:
+			if s.stmt != nil do append(&scope.defers, s.stmt)
+		case ^ast.Return_Stmt:
+			allocation_reads(lifetime, stmt)
+			return false
+		case:
+			allocation_stmt(lifetime, stmt, scope)
+		}
+	}
+	return true
+}
+
+@(private = "file")
+allocation_stmt :: proc(lifetime: ^Allocation_Lifetime, stmt: ^ast.Stmt, scope: ^Allocation_Scope) {
+	#partial switch s in stmt.derived {
+	case ^ast.Value_Decl:
+		for value in s.values do allocation_reads(lifetime, value)
+		if s.is_using do clear(&lifetime.bindings)
+		for expr in s.names {
+			name, ok := expr.derived.(^ast.Ident)
+			if !ok || name.name == "_" do continue
+			append(&scope.shadows, {name, lifetime.visible[name.name]})
+			lifetime.visible[name.name] = name
+			if !s.is_mutable || len(s.attributes) > 0 || len(s.names) != 1 do continue
+			lifetime.bindings[name] = allocation_state(lifetime.ctx, s.values)
+		}
+	case ^ast.Assign_Stmt:
+		for value in s.rhs do allocation_reads(lifetime, value)
+		for lhs in s.lhs {
+			if name, ok := unparen(lhs).derived.(^ast.Ident); ok {
+				key, tracked := allocation_binding(lifetime, name)
+				if !tracked do continue
+				state := Allocation_State.Unknown
+				if s.op.kind == .Eq && len(s.lhs) == 1 do state = allocation_state(lifetime.ctx, s.rhs)
+				lifetime.bindings[key] = state
+			} else {
+				allocation_reads(lifetime, lhs)
+			}
+		}
+	case ^ast.Expr_Stmt:
+		if call, ok := unparen(s.expr).derived.(^ast.Call_Expr); ok {
+			name := allocation_builtin(lifetime.ctx, call)
+			if (name == "delete" || name == "free") && len(call.args) > 0 {
+				if target, is_ident := unparen(call.args[0]).derived.(^ast.Ident); is_ident {
+					for arg in call.args[1:] do allocation_reads(lifetime, arg)
+					allocation_release(lifetime, call, target)
+					return
+				}
+			}
+		}
+		allocation_reads(lifetime, s.expr)
+	case ^ast.Empty_Stmt:
+	case:
+		// A branch, loop or unknown action can release an allocation or change its binding.
+		clear(&lifetime.bindings)
+	}
+}
+
+@(private = "file")
+allocation_builtin :: proc(ctx: ^LintContext, call: ^ast.Call_Expr) -> string {
+	name, ok := call.expr.derived.(^ast.Ident)
+	if !ok do return ""
+	switch name.name {
+	case "make", "new", "free", "delete", "len", "cap":
+		resolved, ok := lint_symbols(ctx)[uintptr(name)]
+		if ok && !resolved.is_unresolved && resolved.symbol.pkg == "$builtin" do return name.name
+		if ok && !resolved.is_unresolved do return ""
+
+		// The whole-file resolver can omit a call to a builtin procedure group if it cannot pick an overload.
+		symbol, found := lookup(name.name, "$builtin", ctx.document.fullpath)
+		if !found || .Builtin not_in symbol.flags do return ""
+		if _, shadowed := lookup(name.name, ctx.document.package_name, ctx.document.fullpath); shadowed do return ""
+		top := top_level_stmt_at(ctx.document.ast.decls[:], name.pos.offset)
+		if top == nil do return ""
+		decl := visible_declaration(ctx, top, name.name, name.pos.offset)
+		if decl.ident == nil && !decl.through_using do return name.name
+	}
+	return ""
+}
+
+@(private = "file")
+allocation_state :: proc(ctx: ^LintContext, values: []^ast.Expr) -> Allocation_State {
+	if len(values) != 1 do return .Unknown
+	call := unparen(values[0]).derived.(^ast.Call_Expr) or_else nil
+	if call == nil || len(call.args) == 0 do return .Unknown
+	name := allocation_builtin(ctx, call)
+	return .Live if name == "make" || name == "new" else .Unknown
+}
+
+@(private = "file")
+allocation_binding :: proc(lifetime: ^Allocation_Lifetime, name: ^ast.Ident) -> (^ast.Ident, bool) {
+	if len(lifetime.bindings) == 0 do return nil, false
+	key := lifetime.visible[name.name]
+	if lifetime.in_defer {
+		// The deferred statement keeps its lexical binding even when a later declaration shadows it.
+		decl := visible_declaration(lifetime.ctx, lifetime.proc_lit, name.name, name.pos.offset)
+		if decl.through_using do return nil, false
+		key = decl.ident
+	}
+	return key, key in lifetime.bindings
+}
+
+@(private = "file")
+allocation_release :: proc(lifetime: ^Allocation_Lifetime, call: ^ast.Call_Expr, target: ^ast.Ident) {
+	key, tracked := allocation_binding(lifetime, target)
+	if !tracked do return
+	switch lifetime.bindings[key] {
+	case .Unknown:
+	case .Live:
+		lifetime.bindings[key] = .Released
+	case .Released:
+		append(
+			lifetime.diags,
+			Diagnostic {
+				range = common.get_token_range(call, lifetime.ctx.src),
+				severity = .Warning,
+				code = "double-free",
+				message = fmt.tprintf("'%s' is released again", target.name),
+			},
+		)
+	}
+}
+
+@(private = "file")
+allocation_reads :: proc(lifetime: ^Allocation_Lifetime, node: ^ast.Node) {
+	if len(lifetime.bindings) == 0 do return
+	uses: for use in collect_ident_uses(node) {
+		if is_member_name(use) do continue
+		key, tracked := allocation_binding(lifetime, use.ident)
+		if !tracked do continue
+		for parent in use.parents {
+			if _, nested := parent.derived.(^ast.Proc_Lit); nested do continue uses
+		}
+
+		child: ^ast.Node = use.ident
+		accessed := false
+		#reverse for parent in use.parents {
+			through := false
+			#partial switch p in parent.derived {
+			case ^ast.Paren_Expr:
+				child = parent
+				continue
+			case ^ast.Index_Expr:
+				through = p.expr == child
+			case ^ast.Selector_Expr:
+				through = p.expr == child
+			case ^ast.Deref_Expr:
+				through = true
+			case ^ast.Slice_Expr:
+				if p.expr == child {
+					if !accessed do allocation_access(lifetime, use.ident, key)
+					lifetime.bindings[key] = .Unknown
+					continue uses
+				}
+			case ^ast.Unary_Expr:
+				if p.op.kind == .And {
+					if accessed {
+						lifetime.bindings[key] = .Unknown
+					} else {
+						// An alias to the binding itself can change even a later allocation.
+						delete_key(&lifetime.bindings, key)
+					}
+					continue uses
+				}
+			case ^ast.Call_Expr:
+				name := allocation_builtin(lifetime.ctx, p)
+				if name == "len" || name == "cap" do continue uses
+			}
+			if !through do break
+			if !accessed do allocation_access(lifetime, use.ident, key)
+			accessed = true
+			child = parent
+		}
+		if !accessed {
+			// A copy or unknown call can retain the value, so stop tracking that allocation.
+			lifetime.bindings[key] = .Unknown
+		}
+	}
+}
+
+@(private = "file")
+allocation_access :: proc(lifetime: ^Allocation_Lifetime, target: ^ast.Ident, key: ^ast.Ident) {
+	if lifetime.bindings[key] != .Released do return
+	append(
+		lifetime.diags,
+		Diagnostic {
+			range = common.get_token_range(target, lifetime.ctx.src),
+			severity = .Warning,
+			code = "use-after-free",
+			message = fmt.tprintf("'%s' is accessed after release", target.name),
+		},
+	)
 }
 
 @(private = "file")
