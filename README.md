@@ -340,7 +340,7 @@ Options:
 
 - `enable_lint_no_op`: Report code that does nothing: arithmetic with an identity operand (`x + 0`, `x * 1`), integer division of literals that is always 0, comparing an address to `nil`, empty `if` or loop bodies, and `append` with no values. Also report consecutive assignments that copy a value back to its source and compound assignments that repeat the target and operator on the right. Defaults to true.
 
-- `enable_lint_loops`: Report loop mistakes: a body that always exits on the first iteration, a condition nothing in the body changes, an empty infinite loop (`for {}`), a range that runs one past the end (`0 ..= len(x)`), and a range over a lookup in a map that is itself a map lookup (`for x in m[a][b]`), which crashes when `a` is missing. Defaults to true.
+- `enable_lint_loops`: Report loop mistakes: a body that always exits on the first iteration, a condition nothing in the body changes, an empty infinite loop (`for {}`), a range that runs one past the end (`0 ..= len(x)`), and a range over a lookup in a map that is itself a map lookup (`for x in m[a][b]`), which crashes when `a` is missing. Also report floating-point loop counters. Defaults to true.
 
 - `enable_lint_dead_store`: Report a value stored in a variable that is overwritten before anything reads it, and writes to fields of a struct copy taken from an index, selector or range value. Defaults to true.
 
@@ -352,7 +352,7 @@ Options:
 
 - `enable_lint_core_misuse`: Report misuses of core procedures: `time.sleep` with a bare integer, `strings.replace` with `n = 0` or `n = -1`, a `math` rounding procedure on a converted integer, an invalid `regex` pattern literal, and a `slice` sort comparator that returns `<=` or `>=`, which the sorts of Odin dev-2026-12 do not accept. Defaults to true.
 
-- `enable_lint_integer_range`: Report integer range mistakes: a shift by at least the operand's bit width, an unsigned value compared against a negative literal or zero, and an integer division converted to a float afterwards. Also report impossible mask comparisons, constant comparisons of length or capacity with zero, indices equal to the collection length, and nested min and max calls with a constant result. Defaults to true.
+- `enable_lint_integer_range`: Report integer range mistakes: a shift by at least the operand's bit width, an unsigned value compared against a negative literal or zero, and an integer division converted to a float afterwards. Also report impossible mask comparisons, constant comparisons of length or capacity with zero, indices equal to the collection length, and nested min and max calls with a constant result, and integer arithmetic widened only after the operation. Defaults to true.
 
 - `enable_lint_recursion`: Report a procedure whose body calls itself before any branch, loop or early return. Defaults to true.
 

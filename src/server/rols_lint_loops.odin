@@ -17,11 +17,102 @@ lint_loops :: proc(ctx: ^LintContext, node: ^ast.Node, diags: ^[dynamic]Diagnost
 		loop_single_iteration(ctx, n.for_pos, n.body, n.label, diags)
 		loop_condition_constant(ctx, n, diags)
 		empty_loop(ctx, n, diags)
+		float_loop_counter(ctx, n, diags)
 	case ^ast.Range_Stmt:
 		loop_single_iteration(ctx, n.for_pos, n.body, n.label, diags)
 		range_off_by_one(ctx, n, diags)
 		range_map_lookup(ctx, n, diags)
 	}
+}
+
+@(private = "file")
+float_loop_counter :: proc(ctx: ^LintContext, loop: ^ast.For_Stmt, diags: ^[dynamic]Diagnostic) {
+	if loop.init == nil || loop.cond == nil || loop.post == nil || loop.body == nil do return
+	body, is_block := loop.body.derived.(^ast.Block_Stmt)
+	if !is_block do return
+	if !body.uses_do {
+		open, close := body.open.offset, body.close.offset
+		if open < 0 || close <= open || close >= len(ctx.src) do return
+		if ctx.src[open] != '{' || ctx.src[close] != '}' do return
+	}
+	cmp, is_cmp := unparen(loop.cond).derived.(^ast.Binary_Expr)
+	if !is_cmp do return
+	#partial switch cmp.op.kind {
+	case .Lt, .Lt_Eq, .Gt, .Gt_Eq, .Cmp_Eq, .Not_Eq:
+	case:
+		return
+	}
+
+	post, is_assignment := loop.post.derived.(^ast.Assign_Stmt)
+	if !is_assignment do return
+	if len(post.lhs) != 1 || len(post.rhs) != 1 do return
+	counter, is_ident := unparen(post.lhs[0]).derived.(^ast.Ident)
+	if !is_ident do return
+	initial: ^ast.Expr
+	#partial switch init in loop.init.derived {
+	case ^ast.Value_Decl:
+		if !init.is_mutable || len(init.names) != 1 || len(init.values) != 1 do return
+		initial = init.names[0]
+	case ^ast.Assign_Stmt:
+		if init.op.kind != .Eq || len(init.lhs) != 1 || len(init.rhs) != 1 do return
+		initial = init.lhs[0]
+	}
+	if !counter_named(initial, counter.name) do return
+
+	left, right := counter_named(cmp.left, counter.name), counter_named(cmp.right, counter.name)
+	if left == right || !float_loop_value(ctx, left ? cmp.right : cmp.left) do return
+	resolved, is_resolved := lint_symbols(ctx)[uintptr(counter)]
+	if !is_resolved do return
+	if resolved.is_unresolved || resolved.symbol.pointers != 0 || resolved.symbol.type != .Variable do return
+	if !is_float_operand(ctx, counter) do return
+
+	step := post.rhs[0]
+	#partial switch post.op.kind {
+	case .Add_Eq, .Sub_Eq:
+	case .Eq:
+		if step == nil do return
+		bin, is_binary := unparen(step).derived.(^ast.Binary_Expr)
+		if !is_binary do return
+		if (bin.op.kind == .Add || bin.op.kind == .Sub) && counter_named(bin.left, counter.name) {
+			step = bin.right
+		} else if bin.op.kind == .Add && counter_named(bin.right, counter.name) {
+			step = bin.left
+		} else {
+			return
+		}
+	case:
+		return
+	}
+	if !float_loop_value(ctx, step) do return
+
+	append(diags, Diagnostic {
+		range = for_range(ctx, loop.for_pos),
+		severity = .Information,
+		code = "float-loop-counter",
+		message = "rounding can change how many times a floating-point counter iterates",
+	})
+}
+
+@(private = "file")
+counter_named :: proc(expr: ^ast.Expr, name: string) -> bool {
+	if expr == nil do return false
+	id, ok := unparen(expr).derived.(^ast.Ident)
+	return ok && id.name == name
+}
+
+@(private = "file")
+float_loop_value :: proc(ctx: ^LintContext, expr: ^ast.Expr) -> bool {
+	if expr == nil do return false
+	expr := unparen(expr)
+	if unary, ok := expr.derived.(^ast.Unary_Expr); ok {
+		if unary.op.kind != .Add && unary.op.kind != .Sub do return false
+		expr = unparen(unary.expr)
+	}
+	if lit, ok := expr.derived.(^ast.Basic_Lit); ok {
+		return lit.tok.kind == .Float || lit.tok.kind == .Integer
+	}
+	resolved := lint_symbols(ctx)[uintptr(expr)] or_return
+	return !resolved.is_unresolved && resolved.symbol.pointers == 0 && is_float_operand(ctx, expr)
 }
 
 @(private = "file")

@@ -25,11 +25,10 @@ lint_integer_range :: proc(ctx: ^LintContext, node: ^ast.Node, diags: ^[dynamic]
 		}
 	case ^ast.Index_Expr:
 		index_equals_length(ctx, n, diags)
-	case ^ast.Call_Expr:
-		min_max_constant(ctx, n, diags)
+	case ^ast.Call_Expr, ^ast.Type_Cast:
+		if call, ok := node.derived.(^ast.Call_Expr); ok do min_max_constant(ctx, call, diags)
 		division_before_conversion(ctx, node, diags)
-	case ^ast.Type_Cast:
-		division_before_conversion(ctx, node, diags)
+		widening_after_arithmetic(ctx, node, diags)
 	}
 }
 
@@ -193,6 +192,106 @@ is_integer_expr :: proc(ctx: ^LintContext, expr: ^ast.Expr) -> bool {
 	}
 	_, ok := integer_name(ctx, expr)
 	return ok
+}
+
+@(private = "file")
+widening_after_arithmetic :: proc(ctx: ^LintContext, node: ^ast.Node, diags: ^[dynamic]Diagnostic) {
+	inner, target: ^ast.Expr
+	close: int
+	#partial switch n in node.derived {
+	case ^ast.Call_Expr:
+		if len(n.args) != 1 do return
+		inner, target = n.args[0], n.expr
+		close = n.close.offset
+	case ^ast.Type_Cast:
+		if n.tok.kind != .Cast do return
+		inner, target = n.expr, n.type
+		close = n.close.offset
+	}
+	if close < 0 || close >= len(ctx.src) || ctx.src[close] != ')' do return
+	for inner != nil {
+		paren := inner.derived.(^ast.Paren_Expr) or_break
+		close = paren.close.offset
+		if close < 0 || close >= len(ctx.src) || ctx.src[close] != ')' do return
+		inner = paren.expr
+	}
+	if inner == nil || target == nil do return
+	binary, is_binary := inner.derived.(^ast.Binary_Expr)
+	if !is_binary do return
+	if binary.op.kind != .Mul && binary.op.kind != .Add && binary.op.kind != .Sub do return
+	if binary.left == nil || binary.right == nil do return
+	left, right := unparen(binary.left), unparen(binary.right)
+
+	target = unparen(target)
+	resolved, is_resolved := lint_symbols(ctx)[uintptr(target)]
+	if !is_resolved do return
+	if resolved.is_unresolved || .Variable in resolved.symbol.flags do return
+	target_name, is_target := integer_name(ctx, target)
+	if !is_target do return
+	target_width, _, _ := int_kind(target_name)
+	source_name, is_source := widening_source(ctx, binary.op.kind, left, right)
+	if !is_source do return
+	source_width, _, _ := int_kind(source_name)
+	if source_width >= target_width do return
+	// Type resolution recognizes primitive names before checking whether a declaration shadows them.
+	if id, is_ident := target.derived.(^ast.Ident);
+	   is_ident && id.name == target_name && resolved.symbol.type == .Keyword {
+		position := common.get_relative_token_position(id.pos.offset, ctx.document.text, 0)
+		position_context, found := get_document_position_context(ctx.document, position, .Definition)
+		if !found do return
+		ast_context := ctx.ast_context^
+		ast_context.current_package = ast_context.document_package
+		get_locals(&ast_context, &position_context)
+		if symbol, shadowed := resolve_location_identifier(&ast_context, id^);
+		   shadowed && .Builtin not_in symbol.flags do return
+	}
+
+	append(diags, Diagnostic {
+		range = common.get_token_range(node^, ctx.src),
+		severity = .Warning,
+		code = "misplaced-widening-cast",
+		message = fmt.tprintf("arithmetic can overflow in %s before conversion to %s", source_name, target_name),
+	})
+}
+
+@(private = "file")
+widening_source :: proc(ctx: ^LintContext, op: tokenizer.Token_Kind, left, right: ^ast.Expr) -> (source: string, ok: bool) {
+	other := right
+	literal_on_left: bool
+	name, known := runtime_integer_name(ctx, left)
+	if !known {
+		other = left
+		literal_on_left = true
+		name, known = runtime_integer_name(ctx, right)
+		if !known do return "", false
+	}
+	if other_name, runtime_operand := runtime_integer_name(ctx, other); runtime_operand {
+		if op == .Sub && node_text(ctx.src, left) == node_text(ctx.src, right) do return "", false
+		return name, name == other_name
+	}
+
+	value := int_literal(other) or_return
+	width, unsigned, _ := int_kind(name)
+	if unsigned {
+		if value < 0 || u128(value) > max(u128) >> uint(128 - width) do return "", false
+	} else if width < 64 {
+		limit: int = 1 << uint(width - 1)
+		if value < -limit || value >= limit do return "", false
+	}
+	if op == .Mul && (value == 0 || value == 1) do return "", false
+	if value == 0 && (op == .Add || !literal_on_left) do return "", false
+	return name, true
+}
+
+@(private = "file")
+runtime_integer_name :: proc(ctx: ^LintContext, expr: ^ast.Expr) -> (name: string, ok: bool) {
+	resolved := lint_symbols(ctx)[uintptr(expr)] or_return
+	if resolved.is_unresolved || resolved.symbol.pointers != 0 do return "", false
+	if resolved.symbol.type != .Variable && resolved.symbol.type != .Field do return "", false
+	if v, inferred := resolved.symbol.value.(SymbolUntypedValue); inferred && v.type == .Integer {
+		return "int", true
+	}
+	return integer_name(ctx, expr)
 }
 
 @(private = "file")

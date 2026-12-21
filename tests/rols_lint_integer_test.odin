@@ -238,3 +238,58 @@ shadow :: proc(xs: []int, len: proc([]int) -> int, min: proc(int, int) -> int, n
 	disabled := test.Source{main = main}
 	test.expect_lint_diagnostics(t, &disabled, {})
 }
+
+@(test)
+lint_misplaced_widening_cast :: proc(t: ^testing.T) {
+	main :: `package test
+
+Wide :: i64
+Narrow :: i32
+
+f :: proc(a, b: Narrow, u: u32, unknown: Missing) {
+	_ = i64(a * b)
+	_ = cast(i64)((a + b))
+	_ = Wide(a - b)
+	_ = i64(a) * i64(b)
+	_ = i32(a * b)
+	_ = i64(a * u)
+	_ = i64(a * 1)
+	_ = i64(2 * 3)
+	_ = i64(unknown * b)
+	_ = i64(a / b)
+	_ = f64(a / b)
+	_ = i64(a * b) // ols:ignore misplaced-widening-cast
+	when false {
+		_ = i64(a * b)
+	}
+}
+
+shadow :: proc(a, b: i32, i64: proc(i32) -> int) {
+	_ = i64(a * b)
+}
+`
+	src := source(main)
+	src.config.enable_lint_suppression = true
+	test.expect_lint_diagnostics(t, &src, {
+		{6, "misplaced-widening-cast"},
+		{7, "misplaced-widening-cast"},
+		{8, "misplaced-widening-cast"},
+		{16, "integer-division-float"},
+	})
+	disabled := test.Source{main = main, config = {enable_lint_loops = true}}
+	test.expect_lint_diagnostics(t, &disabled, {})
+
+	incomplete := source(`package test
+f :: proc(a, b: i32) {
+	_ = i64(a * b
+}
+`)
+	test.expect_lint_diagnostics(t, &incomplete, {})
+
+	incomplete_cast := source(`package test
+f :: proc(a, b: i32) {
+	_ = cast(i64)(a * b
+}
+`)
+	test.expect_lint_diagnostics(t, &incomplete_cast, {})
+}

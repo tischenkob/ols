@@ -248,6 +248,15 @@ lint_rules := [?]Lint_Rule {
 		example = "n := 42\n_ = min(0, max(100, n))",
 	},
 	{
+		code = "misplaced-widening-cast",
+		family = "integer_range",
+		config_key = "enable_lint_integer_range",
+		severity = .Warning,
+		fixable = false,
+		summary = "Integer arithmetic can overflow before its result converts to a wider type.",
+		example = "f :: proc(a, b: i32) {\n\t_ = i64(a * b)\n}",
+	},
+	{
 		code = "shift-overflow",
 		family = "integer_range",
 		config_key = "enable_lint_integer_range",
@@ -282,6 +291,15 @@ lint_rules := [?]Lint_Rule {
 		fixable = false,
 		summary = "An infinite loop has an empty body and spins.",
 		example = "for {\n}",
+	},
+	{
+		code = "float-loop-counter",
+		family = "loops",
+		config_key = "enable_lint_loops",
+		severity = .Information,
+		fixable = false,
+		summary = "Rounding can change the number of iterations when a loop counts in floating point.",
+		example = "for x := f32(0); x < 1; x += 0.1 {\n\t_ = x\n}",
 	},
 	{
 		code = "loop-condition-constant",

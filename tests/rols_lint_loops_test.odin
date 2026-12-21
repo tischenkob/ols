@@ -769,3 +769,63 @@ n :: 3
 
 	test.expect_lint_diagnostics(t, &source, {{8, "range-off-by-one"}})
 }
+
+@(test)
+lint_float_loop_counter :: proc(t: ^testing.T) {
+	main :: `package test
+
+f :: proc(limit: f32, delta: f32, values: ^f32) {
+	for x := f32(0); x < limit; x += 0.1 {
+		_ = x
+	}
+	for x: f32 = 0; limit > x; x = delta + x {
+		_ = x
+	}
+	y: f32
+	for y = limit; y > 0; y -= delta {
+		_ = y
+	}
+	for i := 0; i < 10; i += 1 {
+		y += f32(i)
+	}
+	for x := f32(0); x < limit; y += 0.1 {
+		_ = x
+	}
+	for x := f32(0); y < limit; x += 0.1 {
+		_ = x
+	}
+	for x := f32(0); x < limit; x = delta {
+		_ = x
+	}
+	for x := values; x < values; x += 1 {
+		_ = x
+	}
+	for x := f32(0); x < limit; x += 0.1 { // ols:ignore float-loop-counter
+		_ = x
+	}
+	when false {
+		for x := f32(0); x < limit; x += 0.1 {
+			_ = x
+		}
+	}
+}
+`
+	src := test.Source{main = main, config = {enable_lint_loops = true, enable_lint_suppression = true}}
+	test.expect_lint_diagnostics(t, &src, {
+		{3, "float-loop-counter"},
+		{6, "float-loop-counter"},
+		{10, "float-loop-counter"},
+	})
+	disabled := test.Source{main = main, config = {enable_lint_integer_range = true}}
+	test.expect_lint_diagnostics(t, &disabled, {})
+
+	incomplete := test.Source{
+		main = `package test
+f :: proc() {
+	for x := f32(0); x < 1; x += 0.1
+}
+`,
+		config = {enable_lint_loops = true},
+	}
+	test.expect_lint_diagnostics(t, &incomplete, {})
+}
