@@ -163,10 +163,16 @@ no_op_arithmetic :: proc(ctx: ^LintContext, bin: ^ast.Binary_Expr, diags: ^[dyna
 // A write to changed must leave the address intact. For example, after p = p.next,
 // the expression p.next refers to a different field.
 @(private = "file")
-stable_location :: proc(ctx: ^LintContext, expr: ^ast.Expr, changed: string = "") -> bool {
+stable_location :: proc(ctx: ^LintContext, expr: ^ast.Expr, changed: ^ast.Expr = nil) -> bool {
 	if expr == nil do return false
 	e := unparen(expr)
-	if changed != "" && node_text(ctx.src, e) == changed do return false
+	address_part :: proc(ctx: ^LintContext, part, changed: ^ast.Expr) -> bool {
+		if part == nil do return false
+		if changed != nil {
+			if strip_space(node_text(ctx.src, unparen(part))) == strip_space(node_text(ctx.src, changed)) do return false
+		}
+		return stable_location(ctx, part, changed)
+	}
 	#partial switch n in e.derived {
 	case ^ast.Ident:
 		if n.name == "_" || n.name == "" do return false
@@ -175,15 +181,31 @@ stable_location :: proc(ctx: ^LintContext, expr: ^ast.Expr, changed: string = ""
 	case ^ast.Selector_Expr:
 		if n.field == nil do return false
 		r, ok := lint_symbols(ctx)[uintptr(n)]
-		return ok && !r.is_unresolved && stable_location(ctx, n.expr, changed)
+		return ok && !r.is_unresolved && address_part(ctx, n.expr, changed)
 	case ^ast.Deref_Expr:
-		return stable_location(ctx, n.expr, changed)
+		return address_part(ctx, n.expr, changed)
 	case ^ast.Index_Expr:
-		if n.index == nil || !stable_location(ctx, n.expr, changed) do return false
+		if n.index == nil || !address_part(ctx, n.expr, changed) do return false
 		if _, literal := int_literal(unparen(n.index)); literal do return true
-		return stable_location(ctx, n.index, changed)
+		if !address_part(ctx, n.index, changed) do return false
+		return changed == nil || node_text(ctx.src, location_root(n.index)) != node_text(ctx.src, location_root(changed))
 	}
 	return false
+}
+
+// Two projections from one base may refer to the same storage, as in xs[xs[0]] and xs[0].
+@(private = "file")
+location_root :: proc(expr: ^ast.Expr) -> ^ast.Expr {
+	expr := unparen(expr)
+	#partial switch n in expr.derived {
+	case ^ast.Index_Expr:
+		return location_root(n.expr)
+	case ^ast.Selector_Expr:
+		if n.expr != nil do return location_root(n.expr)
+	case ^ast.Deref_Expr:
+		return location_root(n.expr)
+	}
+	return expr
 }
 
 @(private = "file")
@@ -203,7 +225,7 @@ almost_swapped :: proc(ctx: ^LintContext, stmts: []^ast.Stmt, diags: ^[dynamic]D
 		if left == right do continue
 		if left != node_text(ctx.src, unparen(assign.rhs[0])) do continue
 		if right != node_text(ctx.src, unparen(assign.lhs[0])) do continue
-		if !stable_location(ctx, a) || !stable_location(ctx, b, left) do continue
+		if !stable_location(ctx, a, a) || !stable_location(ctx, b, a) do continue
 		append(diags, Diagnostic {
 			range = common.get_token_range(assign^, ctx.src),
 			severity = .Warning,

@@ -54,6 +54,8 @@ assert_side_effect :: proc(ctx: ^LintContext, call: ^ast.Call_Expr, diags: ^[dyn
 			#partial switch n in node.derived {
 			case ^ast.Proc_Lit, ^ast.Ternary_When_Expr:
 				return nil
+			case ^ast.Binary_Expr:
+				if assert_short_circuits(data.ctx, n) do return nil
 			case ^ast.Call_Expr:
 				if builtin_call(lint_symbols(data.ctx), n) == .Static do return nil
 				if writes_through_parameter(data.ctx, n) {
@@ -76,6 +78,20 @@ assert_side_effect :: proc(ctx: ^LintContext, call: ^ast.Call_Expr, diags: ^[dyn
 			message = fmt.tprintf("assert calls %s, which writes through a parameter", node_text(ctx.src, data.writer.expr)),
 		},
 	)
+}
+
+@(private = "file")
+assert_short_circuits :: proc(ctx: ^LintContext, bin: ^ast.Binary_Expr) -> bool {
+	if bin.op.kind != .Cmp_And && bin.op.kind != .Cmp_Or do return false
+	left := unparen(bin.left).derived.(^ast.Ident) or_return
+	skips_right := "false" if bin.op.kind == .Cmp_And else "true"
+	if left.name != skips_right do return false
+	// Odin allows local and package declarations to shadow true and false.
+	if _, shadowed := lookup(left.name, ctx.document.package_name, ctx.document.fullpath); shadowed do return false
+	top := top_level_stmt_at(ctx.document.ast.decls[:], left.pos.offset)
+	if top == nil do return false
+	decl := visible_declaration(ctx, top, left.name, left.pos.offset)
+	return decl.ident == nil && !decl.through_using
 }
 
 // Only inspect a directly resolved procedure literal in this file. Cache its body verdict

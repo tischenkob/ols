@@ -388,6 +388,13 @@ main :: proc() {
 		return x > 0
 	}
 	assert(predicate(&i))
+	assert(true || advance(&i))
+	assert(false && advance(&i))
+	assert(false || advance(&i))
+	{
+		true := false
+		assert(true || advance(&i))
+	}
 }
 `)
 	src.packages = {{pkg = "runtime", source = `package runtime
@@ -397,7 +404,13 @@ assert :: proc(condition: bool) {}
 ensure :: proc(condition: bool) {}
 `}}
 	src.config.enable_lint_suppression = true
-	test.expect_lint_diagnostics(t, &src, {{12, "assert-side-effect"}, {13, "assert-side-effect"}, {29, "assert-side-effect"}})
+	test.expect_lint_diagnostics(t, &src, {
+		{12, "assert-side-effect"},
+		{13, "assert-side-effect"},
+		{29, "assert-side-effect"},
+		{44, "assert-side-effect"},
+		{47, "assert-side-effect"},
+	})
 	src.config.enable_lint_core_misuse = false
 	test.expect_lint_diagnostics(t, &src, {})
 }

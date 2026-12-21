@@ -398,7 +398,7 @@ free :: proc(p: rawptr) {}
 free_all :: proc(allocator: int) {}
 
 @builtin
-delete :: proc(s: $T/[]$E) {}
+delete :: proc(s: $T/[]$E) -> int { return 0 }
 `
 
 @(test)
@@ -417,6 +417,44 @@ f :: proc() {
 }
 `,
 			{{4, "use-after-free"}, {7, "use-after-free"}},
+		},
+		{
+			"branch-local allocations and releases",
+			`package test
+f :: proc(flag, other: bool) {
+	if flag {
+		xs := make([]int, 1)
+		delete(xs)
+		_ = xs[0]
+		delete(xs)
+	} else if other {
+		xs := make([]int, 1)
+		delete(xs)
+	} else {
+		xs := make([]int, 1)
+		defer delete(xs)
+		_ = xs[0]
+	}
+}
+`,
+			{{5, "use-after-free"}, {6, "double-free"}},
+		},
+		{
+			"releases with assigned results",
+			`package test
+f :: proc() {
+	xs := make([]int, 1)
+	err := delete(xs)
+	_ = xs[0]
+	err = delete(xs)
+	ys := make([]int, 1)
+	err = delete(ys)
+	_ = ys[0]
+	delete(ys)
+	_ = err
+}
+`,
+			{{4, "use-after-free"}, {5, "double-free"}, {8, "use-after-free"}, {9, "double-free"}},
 		},
 		{
 			"direct and deferred releases in execution order",

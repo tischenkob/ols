@@ -104,6 +104,20 @@ allocation_stmts :: proc(
 		#partial switch s in stmt.derived {
 		case ^ast.Block_Stmt:
 			if !allocation_scope(lifetime, s) do return false
+		case ^ast.If_Stmt:
+			// Track allocations created in each alternative independently.
+			clear(&lifetime.bindings)
+			for branch := s; branch != nil; {
+				if body, ok := branch.body.derived.(^ast.Block_Stmt); ok {
+					allocation_scope(lifetime, body)
+				}
+				if branch.else_stmt == nil do break
+				if body, ok := branch.else_stmt.derived.(^ast.Block_Stmt); ok {
+					allocation_scope(lifetime, body)
+					break
+				}
+				branch = branch.else_stmt.derived.(^ast.If_Stmt) or_else nil
+			}
 		case ^ast.When_Stmt:
 			// A compile-time branch introduces no scope. Its defers run at the surrounding exit.
 			for branch in when_branches(lifetime.ctx.when_env, s) {
@@ -157,17 +171,6 @@ allocation_stmt :: proc(lifetime: ^Allocation_Lifetime, stmt: ^ast.Stmt, scope: 
 			}
 		}
 	case ^ast.Expr_Stmt:
-		if call, ok := unparen(s.expr).derived.(^ast.Call_Expr); ok {
-			name := allocation_builtin(lifetime.ctx, call)
-
-			if (name == "delete" || name == "free") && len(call.args) > 0 {
-				if target, is_ident := unparen(call.args[0]).derived.(^ast.Ident); is_ident {
-					for arg in call.args[1:] do allocation_reads(lifetime, arg)
-					allocation_release(lifetime, call, target)
-					return
-				}
-			}
-		}
 		allocation_reads(lifetime, s.expr)
 	case ^ast.Empty_Stmt:
 	case:
@@ -285,8 +288,6 @@ allocation_release :: proc(lifetime: ^Allocation_Lifetime, call: ^ast.Call_Expr,
 
 @(private = "file")
 allocation_reset :: proc(lifetime: ^Allocation_Lifetime, node: ^ast.Node) {
-	node := node
-	if paren, ok := node.derived.(^ast.Paren_Expr); ok do node = unparen(paren.expr)
 	call := node.derived.(^ast.Call_Expr) or_else nil
 	if call == nil || len(call.args) == 0 do return
 	arg := call.args[0]
@@ -306,6 +307,18 @@ allocation_reset :: proc(lifetime: ^Allocation_Lifetime, node: ^ast.Node) {
 @(private = "file")
 allocation_reads :: proc(lifetime: ^Allocation_Lifetime, node: ^ast.Node) {
 	if len(lifetime.bindings) == 0 do return
+	node := node
+	if paren, ok := node.derived.(^ast.Paren_Expr); ok do node = unparen(paren.expr)
+	if call, ok := node.derived.(^ast.Call_Expr); ok && len(call.args) > 0 {
+		if target, is_ident := unparen(call.args[0]).derived.(^ast.Ident); is_ident {
+			name := allocation_builtin(lifetime.ctx, call)
+			if name == "delete" || name == "free" {
+				for arg in call.args[1:] do allocation_reads(lifetime, arg)
+				allocation_release(lifetime, call, target)
+				return
+			}
+		}
+	}
 	allocation_reset(lifetime, node)
 	uses: for use in collect_ident_uses(node) {
 		if is_member_name(use) do continue

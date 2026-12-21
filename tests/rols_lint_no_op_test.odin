@@ -409,6 +409,14 @@ f :: proc(x, y: ^int, pair: ^Node, xs: []int, next: proc() -> int) {
 		a += a + 1
 	}
 }
+
+address_changes :: proc() -> int {
+	xs := [2]int{0, 7}
+	b := 1
+	xs[xs[0]] = b
+	b = xs[xs[0]]
+	return b
+}
 `
 	src := test.Source{main = main, config = {enable_lint_no_op = true, enable_lint_suppression = true}}
 	test.expect_lint_diagnostics(t, &src, {
