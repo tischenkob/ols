@@ -83,6 +83,12 @@ allocation_scope :: proc(lifetime: ^Allocation_Lifetime, block: ^ast.Block_Stmt)
 		allocation_stmt(lifetime, stmt, &scope)
 	}
 	lifetime.in_defer = false
+	allocation_restore_shadows(lifetime, &scope)
+	return
+}
+
+@(private = "file")
+allocation_restore_shadows :: proc(lifetime: ^Allocation_Lifetime, scope: ^Allocation_Scope) {
 	#reverse for shadow in scope.shadows {
 		delete_key(&lifetime.bindings, shadow.name)
 		if shadow.previous == nil {
@@ -91,7 +97,34 @@ allocation_scope :: proc(lifetime: ^Allocation_Lifetime, block: ^ast.Block_Stmt)
 			lifetime.visible[shadow.name.name] = shadow.previous
 		}
 	}
-	return
+}
+
+@(private = "file")
+allocation_if :: proc(lifetime: ^Allocation_Lifetime, stmt: ^ast.If_Stmt) {
+	scope: Allocation_Scope
+	scope.shadows.allocator = context.temp_allocator
+	if stmt.init != nil do allocation_stmt(lifetime, stmt.init, &scope)
+	allocation_reads(lifetime, stmt.cond)
+
+	// The alternatives share the initializer's bindings, but each starts with their original states.
+	before := lifetime.bindings
+	separate := stmt.else_stmt != nil && len(before) != 0
+	if separate {
+		lifetime.bindings = make(map[^ast.Ident]Allocation_State, len(before), context.temp_allocator)
+		for binding, state in before do lifetime.bindings[binding] = state
+	}
+	if body, ok := stmt.body.derived.(^ast.Block_Stmt); ok do allocation_scope(lifetime, body)
+	if separate do lifetime.bindings = before
+
+	if stmt.else_stmt != nil {
+		#partial switch alternative in stmt.else_stmt.derived {
+		case ^ast.Block_Stmt:
+			allocation_scope(lifetime, alternative)
+		case ^ast.If_Stmt:
+			allocation_if(lifetime, alternative)
+		}
+	}
+	allocation_restore_shadows(lifetime, &scope)
 }
 
 @(private = "file")
@@ -105,19 +138,8 @@ allocation_stmts :: proc(
 		case ^ast.Block_Stmt:
 			if !allocation_scope(lifetime, s) do return false
 		case ^ast.If_Stmt:
-			// Track allocations created in each alternative independently.
 			clear(&lifetime.bindings)
-			for branch := s; branch != nil; {
-				if body, ok := branch.body.derived.(^ast.Block_Stmt); ok {
-					allocation_scope(lifetime, body)
-				}
-				if branch.else_stmt == nil do break
-				if body, ok := branch.else_stmt.derived.(^ast.Block_Stmt); ok {
-					allocation_scope(lifetime, body)
-					break
-				}
-				branch = branch.else_stmt.derived.(^ast.If_Stmt) or_else nil
-			}
+			allocation_if(lifetime, s)
 		case ^ast.When_Stmt:
 			// A compile-time branch introduces no scope. Its defers run at the surrounding exit.
 			for branch in when_branches(lifetime.ctx.when_env, s) {
@@ -305,15 +327,38 @@ allocation_reset :: proc(lifetime: ^Allocation_Lifetime, node: ^ast.Node) {
 }
 
 @(private = "file")
+allocation_release_target :: proc(name: string, args: []^ast.Expr) -> (target: ^ast.Ident, index: int) {
+	for arg, i in args {
+		expr := arg
+		if named, ok := arg.derived.(^ast.Field_Value); ok {
+			field := named.field.derived.(^ast.Ident) or_continue
+			switch name {
+			case "delete":
+				if field.name != "array" && field.name != "str" && field.name != "m" do continue
+			case "free":
+				if field.name != "ptr" do continue
+			}
+			expr = named.value
+		} else if i != 0 {
+			continue
+		}
+		return unparen(expr).derived.(^ast.Ident) or_else nil, i
+	}
+	return
+}
+
+@(private = "file")
 allocation_reads :: proc(lifetime: ^Allocation_Lifetime, node: ^ast.Node) {
 	if len(lifetime.bindings) == 0 do return
 	node := node
 	if paren, ok := node.derived.(^ast.Paren_Expr); ok do node = unparen(paren.expr)
 	if call, ok := node.derived.(^ast.Call_Expr); ok && len(call.args) > 0 {
-		if target, is_ident := unparen(call.args[0]).derived.(^ast.Ident); is_ident {
-			name := allocation_builtin(lifetime.ctx, call)
-			if name == "delete" || name == "free" {
-				for arg in call.args[1:] do allocation_reads(lifetime, arg)
+		name := allocation_builtin(lifetime.ctx, call)
+		if name == "delete" || name == "free" {
+			if target, index := allocation_release_target(name, call.args); target != nil {
+				for arg, i in call.args {
+					if i != index do allocation_reads(lifetime, arg)
+				}
 				allocation_release(lifetime, call, target)
 				return
 			}

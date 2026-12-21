@@ -392,13 +392,13 @@ make :: proc($T: typeid, len: int) -> T { return {} }
 new :: proc($T: typeid) -> ^T { return nil }
 
 @builtin
-free :: proc(p: rawptr) {}
+free :: proc(ptr: rawptr) {}
 
 @builtin
 free_all :: proc(allocator: int) {}
 
 @builtin
-delete :: proc(s: $T/[]$E) -> int { return 0 }
+delete :: proc(array: $T/[]$E, allocator := 0) -> int { return 0 }
 `
 
 @(test)
@@ -438,6 +438,49 @@ f :: proc(flag, other: bool) {
 }
 `,
 			{{5, "use-after-free"}, {6, "double-free"}},
+		},
+		{
+			"if initializer is available independently in each alternative",
+			`package test
+f :: proc(flag, other: bool) {
+	if xs := make([]int, 1); flag {
+		err := delete(xs)
+		_ = err
+		_ = xs[0]
+	} else if ys := make([]int, 1); other {
+		_ = xs[0]
+		delete(xs)
+		delete(ys)
+		_ = ys[0]
+	} else {
+		_ = xs[0]
+		_ = ys[0]
+		delete(xs)
+		delete(ys)
+	}
+	xs := make([]int, 1)
+	_ = xs[0]
+	delete(xs)
+}
+`,
+			{{5, "use-after-free"}, {10, "use-after-free"}},
+		},
+		{
+			"named release operands",
+			`package test
+f :: proc() {
+	xs := make([]int, 1)
+	err := delete(allocator = 0, array = xs)
+	_ = err
+	_ = xs[0]
+	delete(array = xs)
+	p := new(int)
+	free(ptr = p)
+	_ = p^
+	free(ptr = p)
+}
+`,
+			{{5, "use-after-free"}, {6, "double-free"}, {9, "use-after-free"}, {10, "double-free"}},
 		},
 		{
 			"releases with assigned results",
