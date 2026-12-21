@@ -31,7 +31,7 @@ lint_allocator :: proc(ctx: ^LintContext, node: ^ast.Node, diags: ^[dynamic]Diag
 	if ctx.document.ast.syntax_error_count != 0 do return
 	for use in uses {
 		_, name := called(use)
-		if name != "make" && name != "new" do continue
+		if name != "make" && name != "new" && name != "tprintf" do continue
 		lifetime := Allocation_Lifetime {
 			ctx = ctx,
 			diags = diags,
@@ -51,6 +51,9 @@ Allocation_State :: enum {
 	Unknown,
 	Live,
 	Released,
+	Temp_Live,
+	Temp_Reset,
+	Temp_Reported,
 }
 
 @(private = "file")
@@ -138,6 +141,11 @@ allocation_stmt :: proc(lifetime: ^Allocation_Lifetime, stmt: ^ast.Stmt, scope: 
 	case ^ast.Assign_Stmt:
 		for value in s.rhs do allocation_reads(lifetime, value)
 		for lhs in s.lhs {
+			if replaces_temp_allocator(lhs) {
+				for _, &state in lifetime.bindings {
+					if state >= .Temp_Live do state = .Unknown
+				}
+			}
 			if name, ok := unparen(lhs).derived.(^ast.Ident); ok {
 				key, tracked := allocation_binding(lifetime, name)
 				if !tracked do continue
@@ -151,6 +159,7 @@ allocation_stmt :: proc(lifetime: ^Allocation_Lifetime, stmt: ^ast.Stmt, scope: 
 	case ^ast.Expr_Stmt:
 		if call, ok := unparen(s.expr).derived.(^ast.Call_Expr); ok {
 			name := allocation_builtin(lifetime.ctx, call)
+
 			if (name == "delete" || name == "free") && len(call.args) > 0 {
 				if target, is_ident := unparen(call.args[0]).derived.(^ast.Ident); is_ident {
 					for arg in call.args[1:] do allocation_reads(lifetime, arg)
@@ -172,7 +181,7 @@ allocation_builtin :: proc(ctx: ^LintContext, call: ^ast.Call_Expr) -> string {
 	name, ok := call.expr.derived.(^ast.Ident)
 	if !ok do return ""
 	switch name.name {
-	case "make", "new", "free", "delete", "len", "cap":
+	case "make", "new", "free", "free_all", "delete", "len", "cap", "copy":
 		resolved, ok := lint_symbols(ctx)[uintptr(name)]
 		if ok && !resolved.is_unresolved && resolved.symbol.pkg == "$builtin" do return name.name
 		if ok && !resolved.is_unresolved do return ""
@@ -194,8 +203,50 @@ allocation_state :: proc(ctx: ^LintContext, values: []^ast.Expr) -> Allocation_S
 	if len(values) != 1 do return .Unknown
 	call := unparen(values[0]).derived.(^ast.Call_Expr) or_else nil
 	if call == nil || len(call.args) == 0 do return .Unknown
+	if sel, ok := call.expr.derived.(^ast.Selector_Expr); ok && sel.field != nil {
+		if field, ok := sel.field.derived.(^ast.Ident); ok && field.name == "tprintf" {
+			if core_allocation_callee(ctx, call, "core:fmt") == "tprintf" do return .Temp_Live
+		}
+	}
 	name := allocation_builtin(ctx, call)
-	return .Live if name == "make" || name == "new" else .Unknown
+	if name != "make" && name != "new" do return .Unknown
+	if arg, ok := allocator_arg(ctx.src, call); ok && temp_allocator_expr(arg) do return .Temp_Live
+	if temp_allocator_expr(call.args[len(call.args) - 1]) do return .Temp_Live
+	return .Live
+}
+
+@(private = "file")
+core_allocation_callee :: proc(ctx: ^LintContext, call: ^ast.Call_Expr, import_path: string) -> string {
+	pkg, name, ok := core_callee(ctx, call)
+	if !ok do return ""
+	for imp in ctx.document.imports {
+		if imp.name == pkg && len(imp.original) == len(import_path) + 2 {
+			if imp.original[1:len(imp.original) - 1] == import_path do return name
+		}
+	}
+	return ""
+}
+
+@(private = "file")
+temp_allocator_expr :: proc(expr: ^ast.Expr) -> bool {
+	if expr == nil do return false
+	sel := unparen(expr).derived.(^ast.Selector_Expr) or_else nil
+	if sel == nil || sel.expr == nil || sel.field == nil do return false
+	base := unparen(sel.expr).derived.(^ast.Implicit) or_else nil
+	field := sel.field.derived.(^ast.Ident) or_else nil
+	return base != nil && base.tok.kind == .Context && field != nil && field.name == "temp_allocator"
+}
+
+@(private = "file")
+replaces_temp_allocator :: proc(expr: ^ast.Expr) -> bool {
+	expr := unparen(expr)
+	if implicit, ok := expr.derived.(^ast.Implicit); ok do return implicit.tok.kind == .Context
+	for sel := expr.derived.(^ast.Selector_Expr) or_else nil; sel != nil; {
+		if temp_allocator_expr(sel) do return true
+		if sel.expr == nil do return false
+		sel = unparen(sel.expr).derived.(^ast.Selector_Expr) or_else nil
+	}
+	return false
 }
 
 @(private = "file")
@@ -216,8 +267,8 @@ allocation_release :: proc(lifetime: ^Allocation_Lifetime, call: ^ast.Call_Expr,
 	key, tracked := allocation_binding(lifetime, target)
 	if !tracked do return
 	switch lifetime.bindings[key] {
-	case .Unknown:
-	case .Live:
+	case .Unknown, .Temp_Reset, .Temp_Reported:
+	case .Live, .Temp_Live:
 		lifetime.bindings[key] = .Released
 	case .Released:
 		append(
@@ -233,8 +284,29 @@ allocation_release :: proc(lifetime: ^Allocation_Lifetime, call: ^ast.Call_Expr,
 }
 
 @(private = "file")
+allocation_reset :: proc(lifetime: ^Allocation_Lifetime, node: ^ast.Node) {
+	node := node
+	if paren, ok := node.derived.(^ast.Paren_Expr); ok do node = unparen(paren.expr)
+	call := node.derived.(^ast.Call_Expr) or_else nil
+	if call == nil || len(call.args) == 0 do return
+	arg := call.args[0]
+	if named, ok := arg.derived.(^ast.Field_Value); ok {
+		field := named.field.derived.(^ast.Ident) or_else nil
+		if field == nil || field.name != "allocator" do return
+		arg = named.value
+	}
+	if !temp_allocator_expr(arg) || allocation_builtin(lifetime.ctx, call) != "free_all" do return
+
+	// Values already invalidated by an earlier reset retain their state.
+	for _, &state in lifetime.bindings {
+		if state == .Temp_Live do state = .Temp_Reset
+	}
+}
+
+@(private = "file")
 allocation_reads :: proc(lifetime: ^Allocation_Lifetime, node: ^ast.Node) {
 	if len(lifetime.bindings) == 0 do return
+	allocation_reset(lifetime, node)
 	uses: for use in collect_ident_uses(node) {
 		if is_member_name(use) do continue
 		key, tracked := allocation_binding(lifetime, use.ident)
@@ -276,6 +348,23 @@ allocation_reads :: proc(lifetime: ^Allocation_Lifetime, node: ^ast.Node) {
 			case ^ast.Call_Expr:
 				name := allocation_builtin(lifetime.ctx, p)
 				if name == "len" || name == "cap" do continue uses
+				state := lifetime.bindings[key]
+				if !accessed && child != p.expr && state >= .Temp_Live {
+					allocation_temp_access(lifetime, use.ident, key)
+					// Printing and owned copies consume the value without retaining an alias.
+					if name == "copy" ||
+					   core_allocation_callee(lifetime.ctx, p, "core:fmt") != "" ||
+					   core_allocation_callee(lifetime.ctx, p, "core:strings") == "clone" {
+						continue uses
+					}
+				}
+			case ^ast.Field_Value:
+				if p.value == child {
+					child = parent
+					continue
+				}
+			case ^ast.Return_Stmt:
+				allocation_temp_access(lifetime, use.ident, key)
 			}
 			if !through do break
 			if !accessed do allocation_access(lifetime, use.ident, key)
@@ -291,7 +380,10 @@ allocation_reads :: proc(lifetime: ^Allocation_Lifetime, node: ^ast.Node) {
 
 @(private = "file")
 allocation_access :: proc(lifetime: ^Allocation_Lifetime, target: ^ast.Ident, key: ^ast.Ident) {
-	if lifetime.bindings[key] != .Released do return
+	if lifetime.bindings[key] != .Released {
+		allocation_temp_access(lifetime, target, key)
+		return
+	}
 	append(
 		lifetime.diags,
 		Diagnostic {
@@ -299,6 +391,21 @@ allocation_access :: proc(lifetime: ^Allocation_Lifetime, target: ^ast.Ident, ke
 			severity = .Warning,
 			code = "use-after-free",
 			message = fmt.tprintf("'%s' is accessed after release", target.name),
+		},
+	)
+}
+
+@(private = "file")
+allocation_temp_access :: proc(lifetime: ^Allocation_Lifetime, target: ^ast.Ident, key: ^ast.Ident) {
+	if lifetime.bindings[key] != .Temp_Reset do return
+	lifetime.bindings[key] = .Temp_Reported
+	append(
+		lifetime.diags,
+		Diagnostic {
+			range = common.get_token_range(target, lifetime.ctx.src),
+			severity = .Warning,
+			code = "temp-use-after-reset",
+			message = fmt.tprintf("'%s' is accessed after its temporary allocator is reset", target.name),
 		},
 	)
 }

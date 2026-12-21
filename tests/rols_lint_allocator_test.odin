@@ -395,6 +395,9 @@ new :: proc($T: typeid) -> ^T { return nil }
 free :: proc(p: rawptr) {}
 
 @builtin
+free_all :: proc(allocator: int) {}
+
+@builtin
 delete :: proc(s: $T/[]$E) {}
 `
 
@@ -634,6 +637,182 @@ f :: proc() {
 }
 `,
 		packages = {{pkg = "runtime", source = ALLOCATOR_RUNTIME}},
+	}
+	test.expect_lint_diagnostics(t, &source, {})
+}
+
+ALLOCATOR_TEMP_SOURCE :: `package test
+import output "core:fmt"
+f :: proc() -> string {
+	s := output.tprintf("%d", 42)
+	_ = free_all(allocator = context.temp_allocator)
+	return s
+}
+`
+
+@(test)
+lint_allocator_temp_reset_cases :: proc(t: ^testing.T) {
+	collections := make(map[string]string, context.temp_allocator)
+	collections["core"] = "test"
+	cases := []Lint_Case {
+		{"return after reset", ALLOCATOR_TEMP_SOURCE, {{5, "temp-use-after-reset"}}},
+		{
+			"read before reset, stale reads and fresh allocations",
+			`package test
+import "core:fmt"
+f :: proc() {
+	s := fmt.tprintf("%d", 42)
+	fmt.println(s)
+	x := make([]int, 2, context.temp_allocator)
+	x[0] = 1
+	free_all(context.temp_allocator)
+	free_all(context.temp_allocator)
+	fmt.println(s)
+	fmt.println(s)
+	_ = x[0]
+	s = fmt.tprintf("%d", 43)
+	fmt.println(s)
+	free_all(context.temp_allocator)
+	fmt.println(s)
+	_ = x[0]
+}
+`,
+			{{9, "temp-use-after-reset"}, {11, "temp-use-after-reset"}, {15, "temp-use-after-reset"}},
+		},
+		{
+			"independent owned copy and unrelated reset",
+			`package test
+import "core:fmt"
+import "core:strings"
+f :: proc() {
+	s := fmt.tprintf("%d", 42)
+	owned := strings.clone(s)
+	free_all(context.allocator)
+	fmt.println(s)
+	free_all(context.temp_allocator)
+	fmt.println(owned)
+	fmt.println(s)
+}
+`,
+			{{10, "temp-use-after-reset"}},
+		},
+		{
+			"replacement, address escape and shadowed reset",
+			`package test
+import "core:fmt"
+f :: proc() {
+	s := fmt.tprintf("%d", 42)
+	context.temp_allocator = context.allocator
+	free_all(context.temp_allocator)
+	fmt.println(s)
+
+	s = fmt.tprintf("%d", 43)
+	p := &s
+	free_all(context.temp_allocator)
+	fmt.println(p^)
+
+	x := make([]int, 2, context.temp_allocator)
+	free_all :: proc(a: int) {}
+	free_all(context.temp_allocator)
+	_ = x[0]
+}
+`,
+			{},
+		},
+		{
+			"nested and inactive procedures",
+			`package test
+import "core:fmt"
+tprintf :: proc(s: string) -> string { return s }
+f :: proc() {
+	s := tprintf("owned")
+	outer := fmt.tprintf("%d", 42)
+	when false {
+		free_all(context.temp_allocator)
+		fmt.println(outer)
+	}
+	fmt.println(outer)
+
+	g :: proc() {
+		inner := fmt.tprintf("%d", 43)
+		free_all(context.temp_allocator)
+		fmt.println(inner)
+	}
+	free_all(context.temp_allocator)
+	fmt.println(s)
+	g()
+}
+`,
+			{{15, "temp-use-after-reset"}},
+		},
+		{
+			"explicit release has its own diagnostic",
+			`package test
+f :: proc() {
+	x := make([]int, 2, context.temp_allocator)
+	delete(x, context.temp_allocator)
+	free_all(context.temp_allocator)
+	_ = x[0]
+}
+`,
+			{{5, "use-after-free"}},
+		},
+		{
+			"suppression targets the stale read",
+			`package test
+f :: proc() {
+	x := make([]int, 2, context.temp_allocator)
+	free_all(context.temp_allocator)
+	_ = x[0] // ols:ignore temp-use-after-reset
+	_ = x[0]
+}
+`,
+			{},
+		},
+		{
+			"incomplete reset",
+			`package test
+f :: proc() {
+	x := make([]int, 2, context.temp_allocator)
+	free_all(context.temp_allocator
+	_ = x[0]
+}
+`,
+			{},
+		},
+	}
+
+	expect_lint_cases(
+		t,
+		cases,
+		{enable_lint_allocator = true, enable_lint_suppression = true},
+		{
+			{pkg = "runtime", source = ALLOCATOR_RUNTIME},
+			{pkg = "fmt", source = `package fmt
+tprintf :: proc(format: string, args: ..any) -> string { return "" }
+println :: proc(args: ..any) {}
+`},
+			{pkg = "strings", source = `package strings
+clone :: proc(s: string) -> string { return s }
+`},
+		},
+		collections,
+	)
+}
+
+@(test)
+lint_allocator_temp_reset_disabled :: proc(t: ^testing.T) {
+	collections := make(map[string]string, context.temp_allocator)
+	collections["core"] = "test"
+	source := test.Source {
+		main = ALLOCATOR_TEMP_SOURCE,
+		collections = collections,
+		packages = {
+			{pkg = "runtime", source = ALLOCATOR_RUNTIME},
+			{pkg = "fmt", source = `package fmt
+tprintf :: proc(format: string, args: ..any) -> string { return "" }
+`},
+		},
 	}
 	test.expect_lint_diagnostics(t, &source, {})
 }

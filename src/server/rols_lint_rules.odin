@@ -41,6 +41,15 @@ lint_rules := [?]Lint_Rule {
 		example = "xs := make([dynamic]int, 4)\nappend(&xs, 1)",
 	},
 	{
+		code = "temp-use-after-reset",
+		family = "allocator",
+		config_key = "enable_lint_allocator",
+		severity = .Warning,
+		fixable = false,
+		summary = "Code reads a temporary allocation after resetting its allocator.",
+		example = "xs := make([]int, 2, context.temp_allocator)\nfree_all(context.temp_allocator)\n_ = xs[0]",
+	},
+	{
 		code = "use-after-free",
 		family = "allocator",
 		config_key = "enable_lint_allocator",

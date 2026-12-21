@@ -344,7 +344,7 @@ Options:
 
 - `enable_lint_dead_store`: Report a value stored in a variable that is overwritten before anything reads it, and writes to fields of a struct copy taken from an index, selector or range value. Defaults to true.
 
-- `enable_lint_allocator`: Report a value allocated with an explicit allocator and then freed with the context allocator, and `make([dynamic]T, n)`, or `make(Array, n)` for a named dynamic array type, whose elements `append` adds after. Also report access after release and repeated releases of local allocations on straight-line paths, including deferred cleanup. Defaults to true.
+- `enable_lint_allocator`: Report a value allocated with an explicit allocator and then freed with the context allocator, and `make([dynamic]T, n)`, or `make(Array, n)` for a named dynamic array type, whose elements `append` adds after. Also report access after release and repeated releases of local allocations on straight-line paths, including deferred cleanup. Also report the first read of a temporary allocation after `free_all(context.temp_allocator)`. Defaults to true.
 
 - `enable_lint_sync`: Report synchronisation mistakes: a lock released on the next line, a deferred lock, an atomic result assigned back to its own target, a lock struct passed or copied by value, and cleanup deferred before the error is checked. Defaults to true.
 

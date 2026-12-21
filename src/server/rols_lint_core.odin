@@ -174,7 +174,7 @@ parameter_write_root :: proc(target: ^ast.Expr) -> ^ast.Ident {
 	return nil
 }
 
-@(private = "file")
+@(private = "package")
 core_callee :: proc(ctx: ^LintContext, call: ^ast.Call_Expr) -> (pkg, name: string, ok: bool) {
 	if _, is_selector := call.expr.derived.(^ast.Selector_Expr); !is_selector do return
 	resolved := lint_symbols(ctx)[uintptr(call.expr)] or_return
