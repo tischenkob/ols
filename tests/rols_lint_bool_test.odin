@@ -143,3 +143,128 @@ f :: proc(a: bool, x: int, s: S) -> bool {
 		{{12, "identical-operands"}, {14, "identical-operands"}, {15, "bool-tautology"}},
 	)
 }
+
+@(test)
+lint_enclosing_branch_facts :: proc(t: ^testing.T) {
+	source := test.Source {
+		main = `package test
+
+f :: proc(n: int, x: f32, take: bool) {
+	d := n
+	if d == 0 {
+		_ = n / d
+		if d <= 0 { _ = n }
+		if d > 0 { _ = n / d }
+	}
+	if 0 != d {
+		_ = n / d
+	} else {
+		_ = n / (d)
+	}
+	if n > 0 {
+		if n < 0 { _ = n }
+		if n >= 1 { _ = n }
+		if n > 4 { _ = n }
+	}
+	if d == 0 {
+		d += 1
+		_ = n / d
+	}
+	if d == 0 {
+		d := n
+		_ = n / d
+	}
+	if d == 0 {
+		p := &d
+		p^ = n
+		_ = n / d
+	}
+	if d == 0 {
+		if take { d = n }
+		_ = n / d
+	} else {
+		_ = n / d
+	}
+	if d == 0 {
+		for take { _ = n / d }
+		inner :: proc(n, d: int) { _ = n / d }
+		_ = inner
+	}
+	if d == 0 {
+		when false { _ = n / d }
+	}
+	if x == 0 {
+		_ = 1 / x
+	}
+	if d == 0 {
+		_ = take && n / d > 0
+		_ = n / d if take else 0
+	}
+	if d == 0 {
+		// ols:ignore division-by-known-zero
+		_ = n / d
+	}
+	if d == 0 {
+	} else if d == 0 {
+	}
+}
+`,
+		config = {enable_lint_bool_logic = true, enable_lint_suppression = true},
+	}
+
+	test.expect_lint_diagnostics(t, &source, {
+		{5, "division-by-known-zero"},
+		{6, "redundant-condition"},
+		{7, "redundant-condition"},
+		{12, "division-by-known-zero"},
+		{15, "redundant-condition"},
+		{16, "redundant-condition"},
+		{58, "duplicate-condition"},
+	})
+
+	source.config.enable_lint_bool_logic = false
+	test.expect_lint_diagnostics(t, &source, {})
+}
+
+@(test)
+lint_branch_fact_overlap :: proc(t: ^testing.T) {
+	source := test.Source {
+		main = `package test
+
+f :: proc(n: int, b: bool) {
+	d := 0
+	if d == 0 {
+		_ = 1 / 2
+		_ = d != 1 || d != 2
+		_ = n / d
+	}
+	if d >= -1 {
+		if d <= -1 {
+			if d == -1 { _ = n }
+		}
+	}
+	if d != 0 {
+		if d == 0 { _ = n / d }
+	}
+	if d == 0 {
+		if b { return }
+		_ = n / d
+	}
+	if d == 0 {
+		if false { _ = n / d }
+		false := b
+		if false { _ = n / d }
+	}
+}
+`,
+		config = {enable_lint_bool_logic = true, enable_lint_no_op = true},
+	}
+	test.expect_lint_diagnostics(t, &source, {
+		{7, "division-by-known-zero"},
+		{11, "redundant-condition"},
+		{15, "redundant-condition"},
+		{19, "division-by-known-zero"},
+		{5, "literal-division-zero"},
+		{6, "bool-tautology"},
+	})
+}

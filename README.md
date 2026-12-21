@@ -336,7 +336,7 @@ Options:
 
 - `enable_lint_naming`: Report names that do not follow Odin conventions: snake_case procedures and variables, Ada_Case types and enum members, SCREAMING_SNAKE_CASE constants. A `true` or `false` constant may be snake_case or SCREAMING_SNAKE_CASE. Constants inside a procedure, declarations in `foreign` blocks and with `@(link_name)` or `@(export)`, struct fields with a tag string, and parameters of a procedure type with a calling convention other than `"odin"` or `"contextless"` are not checked. In a package with a `foreign import` or an import of `core:dynlib`, type, field, enum member and constant names are not checked either, because they may mirror C names. Defaults to true.
 
-- `enable_lint_bool_logic`: Report boolean and comparison mistakes: identical operands, conditions that are always true or false, and `if` or `switch` branches that repeat an earlier one. Defaults to true.
+- `enable_lint_bool_logic`: Report boolean and comparison mistakes: identical operands, conditions that are always true or false, and `if` or `switch` branches that repeat an earlier one. Also report integer division by a divisor known to be zero and conditions that enclosing branches establish as true or false. Defaults to true.
 
 - `enable_lint_no_op`: Report code that does nothing: arithmetic with an identity operand (`x + 0`, `x * 1`), integer division of literals that is always 0, comparing an address to `nil`, empty `if` or loop bodies, and `append` with no values. Also report consecutive assignments that copy a value back to its source and compound assignments that repeat the target and operator on the right. Defaults to true.
 

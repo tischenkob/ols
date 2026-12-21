@@ -33,7 +33,7 @@ lint_integer_range :: proc(ctx: ^LintContext, node: ^ast.Node, diags: ^[dynamic]
 }
 
 // Bit width and signedness of a sized integer type name. int, uint and uintptr are 64-bit.
-@(private = "file")
+@(private = "package")
 int_kind :: proc(name: string) -> (width: int, unsigned: bool, ok: bool) {
 	switch name {
 	case "i8":
@@ -147,7 +147,7 @@ unsigned_and_literal :: proc(
 	return name, value, op, true
 }
 
-@(private = "file")
+@(private = "package")
 mirrored :: proc(op: tokenizer.Token_Kind) -> tokenizer.Token_Kind {
 	#partial switch op {
 	case .Lt:

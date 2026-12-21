@@ -677,7 +677,7 @@
 		},
 		"enable_lint_bool_logic": {
 			"type": "boolean",
-			"description": "Report boolean and comparison mistakes: identical operands, conditions that are always true or false, and if or switch branches that repeat an earlier one.",
+			"description": "Report boolean and comparison mistakes: identical operands, conditions that are always true or false, and if or switch branches that repeat an earlier one. Also report integer division by a divisor known to be zero and conditions that enclosing branches establish as true or false.",
 			"default": true
 		},
 		"enable_lint_no_op": {

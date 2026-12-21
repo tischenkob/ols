@@ -68,6 +68,15 @@ lint_rules := [?]Lint_Rule {
 		example = "if x > 1 || x <= 1 {}",
 	},
 	{
+		code = "division-by-known-zero",
+		family = "bool_logic",
+		config_key = "enable_lint_bool_logic",
+		severity = .Warning,
+		fixable = false,
+		summary = "An enclosing branch establishes that the integer divisor is zero.",
+		example = "f :: proc(n, d: int) {\n\tif d == 0 { _ = n / d }\n}",
+	},
+	{
 		code = "duplicate-condition",
 		family = "bool_logic",
 		config_key = "enable_lint_bool_logic",
@@ -84,6 +93,15 @@ lint_rules := [?]Lint_Rule {
 		fixable = false,
 		summary = "Both sides of a comparison or logical operator are the same expression.",
 		example = "if a == a {}",
+	},
+	{
+		code = "redundant-condition",
+		family = "bool_logic",
+		config_key = "enable_lint_bool_logic",
+		severity = .Hint,
+		fixable = false,
+		summary = "Enclosing branches establish that a local integer comparison is always true or always false.",
+		example = "f :: proc(n: int) {\n\tif n > 0 {\n\t\tif n < 0 { _ = n }\n\t}\n}",
 	},
 	{
 		code = "argument-count",
